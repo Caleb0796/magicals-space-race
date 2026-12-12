@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MagicalS judges walkthrough</title>
+<meta name="claude:search" content="Judges' walkthrough of the MagicalS autonomous space-company swarm in the Space Race hackathon. Shows the system map (data plane, Claude Fable 5.2 decider, black-swan sentinel, parallel Sonnet candidates, gated playbook executor, onboard flight software), a 75-second talk track, the hard rails versus Fable's soft knobs, the Kessler-cascade story, the autonomous action log and the live evidence to open. Dark deep-space page with sky-blue lines and a pink accent.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a1430;--panel:#111d40;--line:#2a3a6b;--ink:#f3f6ff;--mute:#a9b6d8;--sky:#8fd3ff;--pink:#ff5c8a;--ok:#7be0b0}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:300;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 10px}
+h2{font-weight:600;font-size:clamp(22px,2.6vw,30px);line-height:1.15;margin:0 0 14px}
+h3{font-size:18px;margin:0 0 4px}
+p{max-width:72ch;margin:0 0 12px;color:var(--mute)}
+p.lead{color:var(--ink);font-size:18px}
+.kpis{display:flex;flex-wrap:wrap;gap:12px 28px;margin:18px 0 6px}
+.kpi strong{display:block;font-size:clamp(24px,3vw,34px);font-weight:600;line-height:1.1}
+.kpi span{font-size:14px;color:var(--mute)}
+.kpi.hot strong{color:var(--pink)}
+figure{margin:18px 0 0}
+.scroll{overflow-x:auto}
+svg.map{display:block;width:100%;min-width:780px;height:auto;color:var(--ink)}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:95ch}
+.alt{background:var(--panel)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px}
+.card{border-top:3px solid var(--sky);padding:12px 0 0}
+.card.hot{border-color:var(--pink)}
+.card p{font-size:15px;margin:0}
+.now{font-size:14px;color:var(--pink);margin-top:6px}
+.talk{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px}
+.talk .t{font-size:13px;color:var(--sky);font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:600}
+td.n{white-space:nowrap}
+code{font-size:13.5px;color:var(--sky);overflow-wrap:anywhere}
+.y{color:var(--ok)}.w{color:var(--pink)}
+.small{font-size:14px;color:var(--mute)}
+.bars .row{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) 7em;gap:10px;align-items:center;margin:6px 0;font-size:14px}
+.bars .bar{height:12px;background:var(--line);border-radius:6px;overflow:hidden}
+.bars .bar span{display:block;height:100%;background:var(--sky)}
+.bars .bar span.p{background:var(--pink)}
+a{color:var(--sky)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.bars .row{grid-template-columns:minmax(0,8em) minmax(0,1fr) 5.5em}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<section class="band"><div class="wrap">
+  <h1>MagicalS: a swarm that knows when not to fly</h1>
+  <p class="lead">An autonomous, risk-gated space company. Claude Fable 5.2 makes the calls every ~50 seconds, a code sentinel reacts to black swans in 5 seconds, and every order passes hard rails Fable cannot move. When Kessler cascades swept LEO, the leading fleets lost 60–98% of their off-Earth asset value. MagicalS lost nothing in the cascades and is now $116k below the top-6 bar.</p>
+  <div class="kpis">
+    <div class="kpi"><strong>$4.07M</strong><span>NEV (start $4.16M, −2.2%, flat since tick 2696)</span></div>
+    <div class="kpi hot"><strong>$116k</strong><span>gap to rank 6 ($4.18M, tick 5617)</span></div>
+    <div class="kpi"><strong>12</strong><span>roles running hands-off since 14:09</span></div>
+    <div class="kpi"><strong>54</strong><span>Fable decisions logged</span></div>
+    <div class="kpi"><strong>586</strong><span>daemon test checks passing</span></div>
+  </div>
+
+  <figure>
+    <div class="scroll">
+    <svg class="map" viewBox="0 0 1200 600" role="img" aria-label="System map: the game stream flows through a local ingest and an Azure mirror into a ledger that is also mirrored as Durable transitions; the Fable decider, the parallel candidates and the black-swan sentinel read numbers from it; the only order path goes playbooks, gates, executor, single sender to the server; onboard programs run in orbit.">
+      <defs>
+        <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8fd3ff"/></marker>
+        <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff5c8a"/></marker>
+      </defs>
+      <g font-family="Hanken Grotesk, sans-serif" font-size="13" fill="currentColor">
+        <g fill="#a9b6d8" font-size="12">
+          <text x="80" y="26" text-anchor="middle">Game server</text>
+          <text x="300" y="26" text-anchor="middle">Data plane</text>
+          <text x="560" y="26" text-anchor="middle">Think and watch</text>
+          <text x="830" y="26" text-anchor="middle">Act</text>
+          <text x="1085" y="26" text-anchor="middle">In orbit (after launch)</text>
+        </g>
+        <rect x="16" y="44" width="128" height="512" rx="10" fill="#111d40" stroke="#2a3a6b"/>
+        <text x="80" y="70" text-anchor="middle" font-weight="700">Space Race</text>
+        <text x="80" y="88" text-anchor="middle" fill="#a9b6d8" font-size="11.5">physics engine</text>
+        <g font-size="12" fill="#a9b6d8">
+          <text x="26" y="132">Company stream</text><text x="26" y="148">(32-tick window)</text>
+          <text x="26" y="214">Free catalog,</text><text x="26" y="230">market, board</text>
+          <text x="26" y="466">Action API</text><text x="26" y="482">Test stands</text>
+        </g>
+        <!-- data plane -->
+        <rect x="210" y="96" width="180" height="58" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
+        <text x="300" y="120" text-anchor="middle" font-weight="600">Stream ingest</text>
+        <text x="300" y="139" text-anchor="middle" fill="#a9b6d8" font-size="11.5">$0 cursor poll, every tick</text>
+        <rect x="210" y="176" width="180" height="58" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
+        <text x="300" y="200" text-anchor="middle" font-weight="600">Risk and price sampler</text>
+        <text x="300" y="219" text-anchor="middle" fill="#a9b6d8" font-size="11.5">every 60 s, per orbit</text>
+        <rect x="210" y="262" width="180" height="70" rx="8" fill="#16234d" stroke="#8fd3ff" stroke-width="2"/>
+        <text x="300" y="290" text-anchor="middle" font-weight="700">Ledger</text>
+        <text x="300" y="309" text-anchor="middle" fill="#a9b6d8" font-size="11.5">Postgres, append-only fsm</text>
+        <text x="300" y="324" text-anchor="middle" fill="#a9b6d8" font-size="11.5">packets, playbooks, budget</text>
+        <rect x="210" y="356" width="180" height="58" rx="8" fill="#0a1430" stroke="#8fd3ff" stroke-dasharray="5 4"/>
+        <text x="300" y="380" text-anchor="middle" font-weight="600">Azure mirror</text>
+        <text x="300" y="399" text-anchor="middle" fill="#a9b6d8" font-size="11.5">Container App → Azure PG</text>
+        <rect x="210" y="492" width="180" height="58" rx="8" fill="#0a1430" stroke="#ff5c8a" stroke-dasharray="5 4"/>
+        <text x="300" y="516" text-anchor="middle" font-weight="600">Durable transitions</text>
+        <text x="300" y="535" text-anchor="middle" fill="#a9b6d8" font-size="11.5">one per step, wakes Fable</text>
+        <!-- think -->
+        <rect x="470" y="76" width="180" height="70" rx="8" fill="#0a1430" stroke="#ff5c8a" stroke-width="2"/>
+        <text x="560" y="102" text-anchor="middle" font-weight="700">Fable decider</text>
+        <text x="560" y="121" text-anchor="middle" fill="#a9b6d8" font-size="11.5">Claude Fable 5.2, effort high</text>
+        <text x="560" y="136" text-anchor="middle" fill="#a9b6d8" font-size="11.5">every 20 ticks, numbers only</text>
+        <rect x="470" y="164" width="180" height="58" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
+        <text x="560" y="188" text-anchor="middle" font-weight="600">Parallel candidates</text>
+        <text x="560" y="207" text-anchor="middle" fill="#a9b6d8" font-size="11.5">4 × Sonnet 5.5 + code judge</text>
+        <rect x="470" y="240" width="180" height="58" rx="8" fill="#16234d" stroke="#ff5c8a"/>
+        <text x="560" y="264" text-anchor="middle" font-weight="600">Black-swan sentinel</text>
+        <text x="560" y="283" text-anchor="middle" fill="#a9b6d8" font-size="11.5">every 5 s: threat / opportunity</text>
+        <rect x="470" y="316" width="180" height="58" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
+        <text x="560" y="340" text-anchor="middle" font-weight="600">Haiku narrator</text>
+        <text x="560" y="359" text-anchor="middle" fill="#a9b6d8" font-size="11.5">Haiku 5.5 picks a wording</text>
+        <rect x="470" y="392" width="180" height="58" rx="8" fill="#0a1430" stroke="#2a3a6b"/>
+        <text x="560" y="416" text-anchor="middle" font-weight="600">Watchers</text>
+        <text x="560" y="435" text-anchor="middle" fill="#a9b6d8" font-size="11.5">alerts, RFP waves</text>
+        <!-- act -->
+        <rect x="740" y="76" width="180" height="58" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
+        <text x="830" y="100" text-anchor="middle" font-weight="600">Playbooks</text>
+        <text x="830" y="119" text-anchor="middle" fill="#a9b6d8" font-size="11.5">3 launch routes, probe, tariffs</text>
+        <rect x="740" y="156" width="180" height="96" rx="8" fill="#16234d" stroke="#ff5c8a" stroke-width="2"/>
+        <text x="830" y="182" text-anchor="middle" font-weight="700">Gates</text>
+        <g fill="#a9b6d8" font-size="11.5" text-anchor="middle">
+          <text x="830" y="201">risk ≤ x% for N samples</text>
+          <text x="830" y="217">price, tick window, pause</text>
+          <text x="830" y="233">floor, cap, launch count</text>
+        </g>
+        <rect x="740" y="274" width="180" height="70" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
+        <text x="830" y="300" text-anchor="middle" font-weight="600">Executor (live)</text>
+        <text x="830" y="319" text-anchor="middle" fill="#7be0b0" font-size="11.5">hands-off since 14:09</text>
+        <text x="830" y="334" text-anchor="middle" fill="#a9b6d8" font-size="11.5">≤ 1 step per tick</text>
+        <rect x="740" y="366" width="180" height="96" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
+        <text x="830" y="392" text-anchor="middle" font-weight="600">Single sender</text>
+        <g fill="#a9b6d8" font-size="11.5" text-anchor="middle">
+          <text x="830" y="411">one writer lock</text>
+          <text x="830" y="427">kind allowlist, field checks</text>
+          <text x="830" y="443">quotes, idempotency keys</text>
+        </g>
+        <rect x="740" y="480" width="180" height="58" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
+        <text x="830" y="504" text-anchor="middle" font-weight="600">Guard</text>
+        <text x="830" y="523" text-anchor="middle" fill="#a9b6d8" font-size="11.5">overheat, no FDIR → rebind</text>
+        <!-- orbit -->
+        <rect x="1000" y="156" width="170" height="70" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
+        <text x="1085" y="182" text-anchor="middle" font-weight="600">Ascent programs</text>
+        <text x="1085" y="201" text-anchor="middle" fill="#a9b6d8" font-size="11.5">lab: 5,500 / 5,500 to orbit</text>
+        <text x="1085" y="216" text-anchor="middle" fill="#a9b6d8" font-size="11.5">0.5 s steps on board</text>
+        <rect x="1000" y="250" width="170" height="70" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
+        <text x="1085" y="276" text-anchor="middle" font-weight="600">Site autonomy</text>
+        <text x="1085" y="295" text-anchor="middle" fill="#a9b6d8" font-size="11.5">thermal, evade, repair</text>
+        <text x="1085" y="310" text-anchor="middle" fill="#a9b6d8" font-size="11.5">runs on board, 0 lag</text>
+        <rect x="1000" y="400" width="170" height="70" rx="8" fill="#0a1430" stroke="#ff5c8a"/>
+        <text x="1085" y="426" text-anchor="middle" font-weight="700">Captain</text>
+        <text x="1085" y="445" text-anchor="middle" fill="#a9b6d8" font-size="11.5">released the pen at 14:09</text>
+        <text x="1085" y="460" text-anchor="middle" fill="#a9b6d8" font-size="11.5">emergency stop only</text>
+        <!-- arrows -->
+        <g stroke="#8fd3ff" stroke-width="1.6" fill="none">
+          <path d="M144 132 H206" marker-end="url(#a)"/>
+          <path d="M144 214 H206" marker-end="url(#a)"/>
+          <path d="M300 154 V258" marker-end="url(#a)"/>
+          <path d="M144 150 C180 150 180 380 206 384" marker-end="url(#a)"/>
+          <path d="M390 297 H430 V112 H466" marker-end="url(#a)"/>
+          <path d="M430 194 H466" marker-end="url(#a)"/>
+          <path d="M430 270 H466" marker-end="url(#a)"/>
+          <path d="M430 345 H466" marker-end="url(#a)"/>
+          <path d="M390 322 H418 V488" marker-end="url(#a)" stroke-dasharray="4 4"/>
+          <path d="M390 528 H448 V150 H466" marker-end="url(#a)" stroke-dasharray="2 4"/>
+          <path d="M560 164 V150" marker-end="url(#a)"/>
+          <path d="M650 112 H690 V104 H736" marker-end="url(#a)"/>
+          <path d="M650 132 H712 V196 H736" marker-end="url(#a)"/>
+          <path d="M830 134 V152" marker-end="url(#a)"/>
+          <path d="M830 252 V270" marker-end="url(#a)"/>
+          <path d="M830 344 V362" marker-end="url(#a)"/>
+          <path d="M920 191 H996" marker-end="url(#a)"/>
+          <path d="M920 300 H960 V285 H996" marker-end="url(#a)"/>
+          <path d="M920 509 H960 V300"/>
+        </g>
+        <g stroke="#ff5c8a" stroke-width="2" fill="none">
+          <path d="M740 452 H710 V472 H148" marker-end="url(#ap)"/>
+          <path d="M650 270 H700 C720 270 720 236 736 236" marker-end="url(#ap)" stroke-dasharray="3 3"/>
+          <path d="M1000 435 H960 V310 H924" marker-end="url(#ap)" stroke-dasharray="5 4"/>
+        </g>
+        <g font-size="11.5" fill="#a9b6d8">
+          <text x="150" y="124">free poll</text>
+          <text x="150" y="206">every 60 s</text>
+          <text x="398" y="290">read</text>
+          <text x="656" y="96">arm route</text>
+          <text x="682" y="186">soft knobs</text>
+          <text x="398" y="472">mirror</text>
+          <text x="452" y="560">wake on key events</text>
+          <text x="938" y="183">bind</text>
+          <text x="938" y="292">bind</text>
+          <text x="470" y="490" fill="#ff5c8a">the only order path: action → server</text>
+          <text x="660" y="258" fill="#ff5c8a">pause</text>
+          <text x="932" y="430" fill="#ff5c8a">stop</text>
+        </g>
+      </g>
+    </svg>
+    </div>
+    <figcaption>Data flows left to right. The free stream lands in a local ledger, mirrored to Azure and written as Durable transitions. Fable, the candidates and the sentinel read numbers only; text from other teams never reaches a model. Every order takes one path (pink): playbook → gates → executor → single sender. Onboard programs keep flying without the ground.</figcaption>
+  </figure>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+  <h2>The 75-second walkthrough</h2>
+  <div class="talk" id="talk"></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>Fable decides; code holds the rails</h2>
+  <p>Two speeds, as in the original design: deterministic code acts every tick, and Claude decides on a cadence and on events. A Fable decision only takes effect through code, and expires after 60 ticks (30 in event mode). A hold never relaxes anything.</p>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Fable may set</th><th>Bounds</th><th>Code-only hard rails</th></tr></thead>
+    <tbody id="rails"></tbody>
+  </table></div>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+  <h2>Black swans: the danger and the opportunity</h2>
+  <p>Kessler cascades hit leo_return twice and then sso_polar. The swarm's answer is scoped: integrity threats stop everything; an orbit-bound threat parks only the routes into that orbit. Every threat also wakes Fable with an opportunity check: what did the shock remove, which routes are untouched, and is it worth waiting for the debris to clear?</p>
+  <div class="grid" id="swans"></div>
+  <h3 style="margin-top:26px">Before and after the cascades (free leaderboard)</h3>
+  <div class="bars" id="bars"></div>
+  <p class="small" style="margin-top:8px">NEV in $M at tick ~4235 (light) and tick 5617 (pink). Teams that kept assets in LEO took the losses; MagicalS held cash and its pad-side rocket.</p>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>What the swarm did on its own</h2>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Time (PST)</th><th>Who</th><th>What happened</th></tr></thead>
+    <tbody id="log"></tbody>
+  </table></div>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+  <h2>Evidence you can open</h2>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Ask to see</th><th>Command or link</th><th>What it shows</th></tr></thead>
+    <tbody id="ev"></tbody>
+  </table></div>
+  <p class="small" style="margin-top:14px">Run commands from the team folder. Sources for every number on this page: the local ledger and free reads at tick 5617 (14:56 PST), the test runs at 14:50, and research/*.md in the repo.</p>
+</div></section>
+
+<script>
+{
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const talk = [
+  ['0–15 s','Read the room first','"Every low orbit we can reach has been at or near 100% collision risk for most of the afternoon. The leading fleets lost 60–98% of their orbital assets in the cascades. MagicalS lost nothing in them and sits $116k under the top-6 bar."'],
+  ['15–35 s','Show the map','Point at the single pink order path. "Fable 5.2 decides every ~50 seconds, but it can only turn soft knobs. The budget floor, one launch, the endgame stop and the writer lock live in code it cannot touch."'],
+  ['35–55 s','Show a black swan','Open the narration log at the sso_polar cascade: the sentinel parked only that route, woke Fable, and Fable answered "hold" with its risk estimate. The other routes stayed armed.'],
+  ['55–75 s','Show it acting','Pad tariff and listing placed autonomously (receipts at ticks 4726 and 4736). The metals probe: Fable staked $924, the server rule refused it, the playbook stopped cleanly with $0 charged. "It waits for a window, then strikes; it does not burn capital to look busy."']
+];
+document.getElementById('talk').innerHTML = talk.map(t => `<div class="card"><div class="t">${esc(t[0])}</div><h3>${esc(t[1])}</h3><p>${esc(t[2])}</p></div>`).join('');
+
+const rails = [
+  ['Hold, pause, resume, or arm one route','Routes: Esrange → sso_polar, Tenerife → leo_freeflyer, Tenerife → leo_return','Single writer lock; the captain released the pen on record'],
+  ['Risk gate and samples','5–25% sustained over 10–30 samples (~1 per minute)','Every action kind on an allowlist with strict field checks'],
+  ['Power-price gate','$200–450 per MWh','Cash floor $3.0M, whatever Fable asks for'],
+  ['Budget','$0–1M per route','At most 2 launches, and the 2nd only after code sees the 1st asset healthy for 100+ ticks'],
+  ['Optional playbooks','Metals probe, pad rental','No launches after tick 8640; costed steps stop after tick 7700'],
+  ['Event-mode reply to a black swan','Valid 30 ticks; must answer: what did the shock remove, which routes are clear, wait or probe','Sentinel emergency pause, which Fable cannot lift']
+];
+document.getElementById('rails').innerHTML = rails.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join('');
+
+const swans = [
+  {h:'leo_return cascade #1', p:'6 orbital collisions, ticks 5094–5111. MagicalS had nothing there. Logged as an opportunity: rivals lost supply, and the power price went $147 → $224.', hot:false},
+  {h:'leo_return cascade #2', p:'5 collisions, ticks 5385–5394. Fable woke within seconds and held: "no window despite the opportunity tag; leo_freeflyer dipped only to 71%."', hot:false},
+  {h:'sso_polar cascade', p:'13 collisions, ticks 5580–5610. Our Esrange route targets sso_polar, so the sentinel parked only that route until tick 5660. The two Tenerife routes stayed armed.', hot:true},
+  {h:'The opportunity side', p:'The beamed-power price is now $278 (it was $147). The rank-6 bar fell from $11.4M to $4.18M. The candidates judge still scores every launch at about −$400k because the reachable orbits are at 100% risk, so Fable holds and keeps watching.', hot:true}
+];
+document.getElementById('swans').innerHTML = swans.map(s => `<div class="card${s.hot?' hot':''}"><h3>${esc(s.h)}</h3><p>${esc(s.p)}</p></div>`).join('');
+
+const bars = [['Banjo Aeronautics',53.0,46.1],['Orbital Foundry',21.7,21.2],['New Atlantis',18.1,4.14],['Ad Astra',17.7,4.45],['MagicalS',4.07,4.07]];
+const mx = 53;
+document.getElementById('bars').innerHTML = bars.map(b => `<div class="row"><span>${esc(b[0])}</span><div><div class="bar"><span style="width:${(b[1]/mx*100).toFixed(1)}%"></span></div><div class="bar" style="margin-top:3px"><span class="p" style="width:${(b[2]/mx*100).toFixed(1)}%"></span></div></div><span>${b[1]} → ${b[2]}</span></div>`).join('');
+
+const log = [
+  ['14:09','Captain','Released the pen: "a, and complete autonomous". The executor became the only writer.'],
+  ['14:18','Fable → executor','Fable enabled pad rental. Esrange pad public at $2,900 per launch and $22 per pass (receipt tick 4726); service listing lst-43488 (tick 4736).'],
+  ['14:34','Fable → executor','Fable armed a $924 metals probe at leo_return, with its own risk estimate ("maybe 50%"). Server rule: buying in orbit needs an assembly at that node. Refused, $0 charged, the playbook stopped after one try.'],
+  ['14:48','Sentinel → Fable','leo_return collision burst detected. Fable woke in event mode and held.'],
+  ['14:51','Sentinel → Fable','leo_freeflyer risk fell 100% → 65%. Fable: still far above any allowed gate; hold.'],
+  ['14:53+','Sentinel','sso_polar cascade (13 collisions). Node-scoped pause on the Esrange route only.'],
+  ['every ~50 s','Fable + candidates','54 Fable decisions and 20 code-judged candidates logged so far. Current: hold; best candidate hold; every launch about −$400k.']
+];
+document.getElementById('log').innerHTML = log.map(r => `<tr><td class="n">${esc(r[0])}</td><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join('');
+
+const ev = [
+  ['Repository','github.com/Caleb0796/magicals-space-race','All code, playbooks, prompts, research and tests'],
+  ['Why it is not launching','.venv/bin/python daemon/playbook.py status','Each route, its current step, and the gate that blocks it right now'],
+  ['Fable\'s live reasoning','tail logs/narration.log','Fable decisions, sentinel events and candidate tables, narrated by Haiku'],
+  ['The whole swarm at a glance','ops/swarm_status.sh','Every process up or down, feed age, tick, cash, writer'],
+  ['Latest decision record','psql … "select value from meta where key=\'fable_policy\'"','Decision, knobs, risk estimate, validity window'],
+  ['Durable trace','durable/outbox.jsonl','128 workflow transitions, waiting for the organiser endpoint'],
+  ['Azure','docs/AZURE.md','Container App mirror writing the same stream into Azure PG'],
+  ['Tests','python daemon/test_*.py, swarm/test_*.py','586 daemon checks, 57 sentinel checks, 14 candidate tests, all green'],
+  ['Flight software','flight_sw/*.py, tools/lab_check_*.py','Lab-validated ascents (5,500 / 5,500) and a booster landing (49 / 49)']
+];
+document.getElementById('ev').innerHTML = ev.map(r => `<tr><td>${esc(r[0])}</td><td><code>${esc(r[1])}</code></td><td>${esc(r[2])}</td></tr>`).join('');
+}
+</script>
+</body>
+</html>
