@@ -1,0 +1,13 @@
+.env
+.mcp.json
+*.jsonl
+__pycache__/
+pg/
+logs/
+ground/data/
+ops/live/
+research/
+.venv
+*.log
+.DS_Store
+ops/catalog_live.json

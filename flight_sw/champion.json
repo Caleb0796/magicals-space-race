@@ -1,0 +1,119 @@
+{
+ "role": "second rocket (and first-flight diagnosis). First flight uses the lab program per main's 2026-12-12 scope change.",
+ "program": "flight_sw/ascent_v1.py",
+ "commit": "d99b08595163546ee7aea0c52084165763849b27",
+ "sha256": "9b9215a2dcdb82327fbeb3cea7702df376a99722d4740aaae1aa3475c0b614a3",
+ "bytes": 5319,
+ "phase": "ascent",
+ "blueprint_id": "bp_starter_lifter_mk1",
+ "spaceport_id": "earth_ladakh",
+ "target_node": "leo_return",
+ "launch_azimuth_deg": 132.5,
+ "recovery": false,
+ "checks": {
+  "lint": "python tools/lint_vm.py flight_sw/ascent_v1.py -> ok, 0 errors, 0 warnings",
+  "frames": "python tools/frames.py flight_sw/ascent_v1.py -> 12/12 cases pass",
+  "lab": {
+   "tool": "python tools/lab_check.py flight_sw/ascent_v1.py --seeds 20",
+   "source": "launch-lab sim/physics.py (local, not the server, not the twin's 50-seed scan)",
+   "config": {
+    "lat_deg": 32.779,
+    "az_deg": 132.5,
+    "elev_m": 3450.0,
+    "live_shear": 6.04,
+    "target_alt_m": 400000.0
+   },
+   "fairing_t": 1.615,
+   "seeds": "nominal + 1..20 (random.Random(seed), lab draw_disp)",
+   "summary": {
+    "0.0": {
+     "nominal": {
+      "outcome": "orbit",
+      "peri_km": 198.6,
+      "apo_km": 202.5,
+      "ecc": 0.0003,
+      "t_end_s": 538.0,
+      "s2_fuel_t": 29.05,
+      "peak_q_kpa": 17.15,
+      "peak_g": 5.22,
+      "sep_t_s": 178.0,
+      "sep_alt_km": 94.9,
+      "ops_max": 731
+     },
+     "pass": "21/21",
+     "peri_km_range": [
+      185.6,
+      199.0
+     ],
+     "apo_km_range": [
+      199.3,
+      204.9
+     ],
+     "peak_q_kpa_max": 18.06,
+     "peak_g_max": 5.27,
+     "s2_fuel_t_min": 28.85,
+     "ops_max": 731
+    },
+    "13.5": {
+     "nominal": {
+      "outcome": "orbit",
+      "peri_km": 189.0,
+      "apo_km": 200.7,
+      "ecc": 0.0009,
+      "t_end_s": 571.5,
+      "s2_fuel_t": 17.6,
+      "peak_q_kpa": 16.41,
+      "peak_g": 4.8,
+      "sep_t_s": 178.0,
+      "sep_alt_km": 89.5,
+      "ops_max": 731
+     },
+     "pass": "21/21",
+     "peri_km_range": [
+      184.1,
+      197.8
+     ],
+     "apo_km_range": [
+      200.5,
+      204.5
+     ],
+     "peak_q_kpa_max": 17.18,
+     "peak_g_max": 4.85,
+     "s2_fuel_t_min": 17.31,
+     "ops_max": 731
+    },
+    "17.71": {
+     "nominal": {
+      "outcome": "orbit",
+      "peri_km": 188.4,
+      "apo_km": 200.8,
+      "ecc": 0.0009,
+      "t_end_s": 582.5,
+      "s2_fuel_t": 13.95,
+      "peak_q_kpa": 16.24,
+      "peak_g": 4.69,
+      "sep_t_s": 178.0,
+      "sep_alt_km": 87.9,
+      "ops_max": 731
+     },
+     "pass": "21/21",
+     "peri_km_range": [
+      183.5,
+      197.5
+     ],
+     "apo_km_range": [
+      200.6,
+      204.8
+     ],
+     "peak_q_kpa_max": 17.02,
+     "peak_g_max": 4.74,
+     "s2_fuel_t_min": 13.68,
+     "ops_max": 731
+    }
+   },
+   "also_pass": "--corrupt 0.05: 63/63; --alt-offset 3450: 63/63; both: 63/63"
+  },
+  "python": "verified under $REPO/.venv/bin/python"
+ },
+ "stand_requests": "not written (main: first-flight bodies not needed). Generate on demand: python tools/make_stand_requests.py --payload <t> --seeds 1212,2026"
+}
