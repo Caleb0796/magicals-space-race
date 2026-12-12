@@ -5,6 +5,8 @@ the game server.
   .venv/bin/python daemon/handover.py status
   .venv/bin/python daemon/handover.py give            # main -> daemon: meta writer = daemon
   .venv/bin/python daemon/handover.py back            # daemon -> main: meta writer = manual, wait for lock
+  .venv/bin/python daemon/handover.py release-observer --owner-said "<owner's words>"
+                                                      # OWNER ONLY: observer -> manual (then give -> daemon)
 
 give: refuses while the writer lock (meta writer_lock, 7210213) is held by anyone -- a main_tx.py send in
 flight or a daemon already running -- so the switch never happens mid-send. back: sets writer=manual at
@@ -88,6 +90,9 @@ def status(conn) -> dict:
 def give(conn, by: str = "main") -> dict:
     """main -> daemon. Refuses if the lock is held (send in flight / daemon already up)."""
     w = writer(conn)
+    if w == "observer":
+        return {"ok": False, "reason": "writer is 'observer': the owner is the only MagicalS writer; "
+                "only the owner may release it (handover.py release-observer)"}
     if w == "daemon":
         return {"ok": True, "note": "writer already daemon", "status": status(conn)}
     lid = lock_id(conn)
@@ -109,6 +114,8 @@ def give(conn, by: str = "main") -> dict:
 
 def back(conn, by: str = "main", wait_s: float = 30.0, sleep=time.sleep) -> dict:
     """daemon -> main. writer=manual at once; then wait (<= wait_s) until the daemon released the lock."""
+    if writer(conn) == "observer":
+        return {"ok": False, "reason": "writer is 'observer'; back would silently unlock it -- refused"}
     val = set_writer(conn, "manual", by, from_writer=writer(conn))
     deadline = time.monotonic() + wait_s
     free = lock_free(conn)
@@ -118,8 +125,27 @@ def back(conn, by: str = "main", wait_s: float = 30.0, sleep=time.sleep) -> dict
     return {"ok": free, "writer": val, "lock_free": free, "lock_holder": None if free else lock_holder(conn)}
 
 
+def release_observer(conn, owner_said: str) -> dict:
+    """observer -> manual. Only on the owner's explicit word, which is recorded in meta with the switch."""
+    if writer(conn) != "observer":
+        return {"ok": False, "reason": f"writer is {writer(conn)!r}, not 'observer'"}
+    if not owner_said or len(owner_said.strip()) < 2:
+        return {"ok": False, "reason": "--owner-said '<the owner's words>' is required"}
+    val = set_writer(conn, "manual", "owner", from_writer="observer", owner_said=owner_said.strip()[:200])
+    return {"ok": True, "writer": val}
+
+
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "release-observer":
+        said = argv[argv.index("--owner-said") + 1] if "--owner-said" in argv and argv.index("--owner-said") + 1 < len(argv) else ""
+        conn = env.connect(autocommit=True)
+        try:
+            out = release_observer(conn, said)
+        finally:
+            conn.close()
+        print(json.dumps(out, default=str, ensure_ascii=False))
+        return 0 if out.get("ok") else 1
     if not argv or argv[0] not in ("status", "give", "back"):
         print(__doc__)
         return 2

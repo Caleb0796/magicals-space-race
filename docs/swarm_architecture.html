@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MagicalS 蜂群架构</title>
+<meta name="claude:search" content="Architecture diagram of an autonomous space-company swarm for the Space Race hackathon. Shows the data plane, a Claude Fable strategist, the gated playbook executor, the single-writer lock and onboard flight software as a left-to-right system map, followed by the hands-off gate pipeline, the two armed launch playbooks and a readiness checklist. Dark deep-space page with sky-blue lines and a pink accent.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&family=Noto+Sans+SC:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a1430;--panel:#111d40;--line:#2a3a6b;--ink:#f3f6ff;--mute:#a9b6d8;--sky:#8fd3ff;--pink:#ff5c8a;--ok:#7be0b0}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font:16px/1.55 "Hanken Grotesk","Noto Sans SC",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:300;font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 10px}
+h2{font-weight:600;font-size:clamp(22px,2.6vw,30px);line-height:1.15;margin:0 0 14px}
+p{max-width:70ch;margin:0 0 12px;color:var(--mute)}
+p.lead{color:var(--ink);font-size:18px}
+b.hot{color:var(--pink);font-weight:700}
+.kpis{display:flex;flex-wrap:wrap;gap:12px 28px;margin:18px 0 6px}
+.kpi strong{display:block;font-size:clamp(24px,3vw,34px);font-weight:600;line-height:1.1}
+.kpi span{font-size:14px;color:var(--mute)}
+.kpi.hot strong{color:var(--pink)}
+figure{margin:18px 0 0}
+.scroll{overflow-x:auto}
+svg.map{display:block;width:100%;min-width:780px;height:auto;color:var(--ink)}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:90ch}
+.alt{background:var(--panel)}
+.gates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;margin-top:8px}
+.gate{border-top:3px solid var(--sky);padding:12px 0 0}
+.gate.hot{border-color:var(--pink)}
+.gate h3{font-size:17px;margin:0 0 4px}
+.gate p{font-size:15px;margin:0}
+.now{font-size:14px;color:var(--pink);margin-top:6px}
+.pbs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:20px}
+.pb h3{font-size:20px;margin:0 0 4px}
+.steps{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.steps i{font-style:normal;font-size:13px;padding:4px 8px;border:1px solid var(--line);border-radius:4px;color:var(--mute)}
+.steps i.c{border-color:var(--sky);color:var(--ink)}
+.bar{height:12px;background:var(--line);border-radius:6px;overflow:hidden;margin:6px 0 2px}
+.bar span{display:block;height:100%;background:var(--sky)}
+.small{font-size:14px;color:var(--mute)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:600}
+td.st{white-space:nowrap}
+.y{color:var(--ok)}.w{color:var(--pink)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<section class="band"><div class="wrap">
+  <h1>MagicalS 蜂群架构</h1>
+  <p class="lead">设计和代码都已完成并通过测试，9 个角色正在线上运行。执行器正等你放笔：放笔后，它在 $400k 预算内、只在门槛全部满足时自主下单。</p>
+  <div class="kpis">
+    <div class="kpi"><strong>9 / 10</strong><span>角色在线（缺 live 执行器）</span></div>
+    <div class="kpi hot"><strong>observer</strong><span>当前下单方状态</span></div>
+    <div class="kpi"><strong>2 套</strong><span>发射剧本已挂上（都被门槛挡住）</span></div>
+    <div class="kpi"><strong>407</strong><span>项 daemon 测试通过</span></div>
+    <div class="kpi"><strong>$400k</strong><span>预算上限 · 底线 $3,506,000</span></div>
+  </div>
+
+  <figure>
+    <div class="scroll">
+    <svg class="map" viewBox="0 0 1200 600" role="img" aria-label="自主蜂群系统图：比赛服务器的免费数据流经本机摄取和 Azure 镜像进入账本；Fable 5.2 策略层和值守角色读取账本；剧本执行器通过门槛和单一下单锁向服务器发出动作；飞船上的程序在轨本地运行。">
+      <defs>
+        <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8fd3ff"/></marker>
+        <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff5c8a"/></marker>
+      </defs>
+      <g font-family="Hanken Grotesk, Noto Sans SC, sans-serif" font-size="13" fill="currentColor">
+        <!-- columns: titles -->
+        <g fill="#a9b6d8" font-size="12">
+          <text x="80" y="26" text-anchor="middle">比赛服务器</text>
+          <text x="300" y="26" text-anchor="middle">数据层</text>
+          <text x="560" y="26" text-anchor="middle">思考与值守层</text>
+          <text x="830" y="26" text-anchor="middle">执行层</text>
+          <text x="1085" y="26" text-anchor="middle">在轨（发射后）</text>
+        </g>
+        <!-- server -->
+        <rect x="16" y="44" width="128" height="512" rx="10" fill="#111d40" stroke="#2a3a6b"/>
+        <text x="80" y="70" text-anchor="middle" font-weight="700">Space Race</text>
+        <text x="80" y="88" text-anchor="middle" fill="#a9b6d8" font-size="11.5">v18 物理引擎</text>
+        <g font-size="12" fill="#a9b6d8">
+          <text x="30" y="132">公司数据流</text><text x="30" y="148">（只留 32 tick）</text>
+          <text x="30" y="214">免费目录 / 行情</text><text x="30" y="230">RFP / 排行榜</text>
+          <text x="30" y="466">动作接口</text><text x="30" y="482">台架测试</text>
+        </g>
+        <!-- data plane -->
+        <rect x="210" y="96" width="180" height="58" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
+        <text x="300" y="120" text-anchor="middle" font-weight="600">数据摄取</text>
+        <text x="300" y="139" text-anchor="middle" fill="#a9b6d8" font-size="11.5">$0 游标轮询，每 tick</text>
+        <rect x="210" y="176" width="180" height="58" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
+        <text x="300" y="200" text-anchor="middle" font-weight="600">风险与电价采样</text>
+        <text x="300" y="219" text-anchor="middle" fill="#a9b6d8" font-size="11.5">每 60 秒 → risk_history</text>
+        <rect x="210" y="262" width="180" height="70" rx="8" fill="#16234d" stroke="#8fd3ff" stroke-width="2"/>
+        <text x="300" y="290" text-anchor="middle" font-weight="700">本机账本</text>
+        <text x="300" y="309" text-anchor="middle" fill="#a9b6d8" font-size="11.5">Postgres :55433</text>
+        <text x="300" y="324" text-anchor="middle" fill="#a9b6d8" font-size="11.5">流水 · 剧本 · 预算 · 锁</text>
+        <rect x="210" y="356" width="180" height="58" rx="8" fill="#0a1430" stroke="#8fd3ff" stroke-dasharray="5 4"/>
+        <text x="300" y="380" text-anchor="middle" font-weight="600">Azure 镜像</text>
+        <text x="300" y="399" text-anchor="middle" fill="#a9b6d8" font-size="11.5">feed-magicals → PG magicals</text>
+        <!-- think / watch -->
+        <rect x="470" y="76" width="180" height="70" rx="8" fill="#0a1430" stroke="#ff5c8a" stroke-width="2"/>
+        <text x="560" y="102" text-anchor="middle" font-weight="700">策略官</text>
+        <text x="560" y="121" text-anchor="middle" fill="#a9b6d8" font-size="11.5">Claude Fable 5.2 · high</text>
+        <text x="560" y="136" text-anchor="middle" fill="#a9b6d8" font-size="11.5">每 40 tick 出决策</text>
+        <rect x="470" y="164" width="180" height="58" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
+        <text x="560" y="188" text-anchor="middle" font-weight="600">解说员</text>
+        <text x="560" y="207" text-anchor="middle" fill="#a9b6d8" font-size="11.5">Fable 5.2 · narration.log</text>
+        <rect x="470" y="240" width="180" height="58" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
+        <text x="560" y="264" text-anchor="middle" font-weight="600">告警哨兵</text>
+        <text x="560" y="283" text-anchor="middle" fill="#a9b6d8" font-size="11.5">下单 · 扣费 · 碰撞 · 断流</text>
+        <rect x="470" y="316" width="180" height="58" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
+        <text x="560" y="340" text-anchor="middle" font-weight="600">RFP 值守</text>
+        <text x="560" y="359" text-anchor="middle" fill="#a9b6d8" font-size="11.5">新一波招标即提醒</text>
+        <rect x="470" y="392" width="180" height="58" rx="8" fill="#0a1430" stroke="#2a3a6b"/>
+        <text x="560" y="416" text-anchor="middle" font-weight="600">研究 agent</text>
+        <text x="560" y="435" text-anchor="middle" fill="#a9b6d8" font-size="11.5">30+ 份报告 → 剧本</text>
+        <!-- act plane -->
+        <rect x="740" y="76" width="180" height="58" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
+        <text x="830" y="100" text-anchor="middle" font-weight="600">剧本</text>
+        <text x="830" y="119" text-anchor="middle" fill="#a9b6d8" font-size="11.5">Tenerife v2 · Esrange v2</text>
+        <rect x="740" y="156" width="180" height="96" rx="8" fill="#16234d" stroke="#ff5c8a" stroke-width="2"/>
+        <text x="830" y="182" text-anchor="middle" font-weight="700">门槛</text>
+        <g fill="#a9b6d8" font-size="11.5" text-anchor="middle">
+          <text x="830" y="201">风险连续 20 分钟 ≤10%</text>
+          <text x="830" y="217">电价 ≥ $350 · tick 窗口</text>
+          <text x="830" y="233">底线 · 上限 · 一次发射</text>
+        </g>
+        <rect x="740" y="274" width="180" height="70" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
+        <text x="830" y="300" text-anchor="middle" font-weight="600">执行器（live）</text>
+        <text x="830" y="319" text-anchor="middle" fill="#ff5c8a" font-size="11.5">等你放笔</text>
+        <text x="830" y="334" text-anchor="middle" fill="#a9b6d8" font-size="11.5">每 tick 最多推进一步</text>
+        <rect x="740" y="366" width="180" height="96" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
+        <text x="830" y="392" text-anchor="middle" font-weight="600">单一下单层</text>
+        <g fill="#a9b6d8" font-size="11.5" text-anchor="middle">
+          <text x="830" y="411">写入锁 7210213</text>
+          <text x="830" y="427">动作白名单 · 字段校验</text>
+          <text x="830" y="443">报价预留 · 幂等键</text>
+        </g>
+        <rect x="740" y="480" width="180" height="58" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
+        <text x="830" y="504" text-anchor="middle" font-weight="600">防护 guard</text>
+        <text x="830" y="523" text-anchor="middle" fill="#a9b6d8" font-size="11.5">过热 / 缺程序 → 重绑</text>
+        <!-- onboard -->
+        <rect x="1000" y="156" width="170" height="70" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
+        <text x="1085" y="182" text-anchor="middle" font-weight="600">上升程序</text>
+        <text x="1085" y="201" text-anchor="middle" fill="#a9b6d8" font-size="11.5">实验室 3,500 次入轨</text>
+        <text x="1085" y="216" text-anchor="middle" fill="#a9b6d8" font-size="11.5">0.5 s 一步</text>
+        <rect x="1000" y="250" width="170" height="70" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
+        <text x="1085" y="276" text-anchor="middle" font-weight="600">在轨自主程序</text>
+        <text x="1085" y="295" text-anchor="middle" fill="#a9b6d8" font-size="11.5">散热 · 躲碰撞 · 修理</text>
+        <text x="1085" y="310" text-anchor="middle" fill="#a9b6d8" font-size="11.5">零延迟本地运行</text>
+        <rect x="1000" y="400" width="170" height="70" rx="8" fill="#0a1430" stroke="#ff5c8a"/>
+        <text x="1085" y="426" text-anchor="middle" font-weight="700">你（队长）</text>
+        <text x="1085" y="445" text-anchor="middle" fill="#a9b6d8" font-size="11.5">release-observer</text>
+        <text x="1085" y="460" text-anchor="middle" fill="#a9b6d8" font-size="11.5">超上限的步骤 → 审批</text>
+        <!-- arrows: data in -->
+        <g stroke="#8fd3ff" stroke-width="1.6" fill="none">
+          <path d="M144 132 H206" marker-end="url(#a)"/>
+          <path d="M144 214 H206" marker-end="url(#a)"/>
+          <path d="M300 154 V258" marker-end="url(#a)"/>
+          <path d="M300 234 V258" />
+          <path d="M144 150 C180 150 180 380 206 384" marker-end="url(#a)"/>
+          <path d="M390 297 H430 V112 H466" marker-end="url(#a)"/>
+          <path d="M430 194 H466" marker-end="url(#a)"/>
+          <path d="M430 270 H466" marker-end="url(#a)"/>
+          <path d="M430 345 H466" marker-end="url(#a)"/>
+          <path d="M650 112 H690 V104 H736" marker-end="url(#a)"/>
+          <path d="M650 420 H700 V120 H736" marker-end="url(#a)" stroke-dasharray="4 4"/>
+          <path d="M830 134 V152" marker-end="url(#a)"/>
+          <path d="M830 252 V270" marker-end="url(#a)"/>
+          <path d="M830 344 V362" marker-end="url(#a)"/>
+          <path d="M920 191 H996" marker-end="url(#a)"/>
+          <path d="M920 300 H960 V285 H996" marker-end="url(#a)"/>
+          <path d="M920 509 H960 V300" />
+        </g>
+        <!-- order path to server in accent -->
+        <g stroke="#ff5c8a" stroke-width="2" fill="none">
+          <path d="M740 452 H710 V472 H148" marker-end="url(#ap)"/>
+          <path d="M1000 435 H960 V310 H924" marker-end="url(#ap)" stroke-dasharray="5 4"/>
+          <path d="M650 270 H700 C720 270 720 236 736 236" marker-end="url(#ap)" stroke-dasharray="3 3"/>
+        </g>
+        <g font-size="11.5" fill="#a9b6d8">
+          <text x="150" y="124">免费轮询</text>
+          <text x="150" y="206">每 60 秒</text>
+          <text x="400" y="290">读</text>
+          <text x="660" y="96">建议</text>
+          <text x="938" y="183">绑定</text>
+          <text x="938" y="292">绑定</text>
+          <text x="400" y="490" fill="#ff5c8a">唯一的下单路径：动作 → 服务器</text>
+          <text x="934" y="430" fill="#ff5c8a">放笔</text>
+          <text x="664" y="258" fill="#ff5c8a">告警推送</text>
+        </g>
+      </g>
+    </svg>
+    </div>
+    <figcaption>数据从左往右流：免费数据进本机账本，并镜像到 Azure；策略和值守角色只读账本；所有下单都必须经过门槛、执行器和单一下单层这一条路（粉色）。飞船上的程序发射后在轨本地运行，不依赖地面。</figcaption>
+  </figure>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+  <h2>15:00 后无人值守：每一步都要过这些门槛</h2>
+  <p>门槛全部“失败即关闭”：数据缺失或过期，一律当作不通过。按 tick 4373 的行情，第一道就把两套剧本都挡住了。</p>
+  <div class="gates" id="gates"></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>两套发射剧本已挂上，哪条先满足就走哪条</h2>
+  <p>两套互斥：一套开始花钱，另一套自动停在原地。共用 $400k 上限和现金底线，全场最多发射一次。</p>
+  <div class="pbs" id="pbs"></div>
+</div></section>
+
+<section class="band alt"><div class="wrap">
+  <h2>完成度：设计和代码都已就绪，只差放笔</h2>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>部分</th><th>状态</th><th>说明</th></tr></thead>
+    <tbody id="ready"></tbody>
+  </table></div>
+  <p class="small" style="margin-top:14px">数字来源：本机账本与免费目录（tick 4373）、daemon 测试输出、ops/playbooks/*.json、research/ 下各报告。</p>
+</div></section>
+
+<script>
+{
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const gates = [
+  {h:'风险连续 ≤10%', p:'目标轨道最近 20 次采样（约 20 分钟）全部 ≤10%，采样中间不能有断档。', now:'现在：leo_freeflyer 100%，sso_polar 100%', hot:true},
+  {h:'电价 ≥ $350/MWh', p:'输电是唯一还没饱和的市场；电价太低时卫星赚不回成本。', now:'现在：最低到过 $177', hot:true},
+  {h:'时间窗口', p:'买套件必须在 tick 7700 前，发射在 8600 前；tick 8640 以后一律不发射。', now:''},
+  {h:'现金底线与上限', p:'花费后现金不能低于 $3,506,000；单套剧本累计不超过 $400k。', now:''},
+  {h:'一次发射 + 路线锁', p:'全场只发一次；天气或发射台原因中止不算次数，会重试。', now:''},
+  {h:'台架先行', p:'3 次飞行台架加 2 次碎片场景台架全部通过，才会花大钱。', now:''}
+];
+document.getElementById('gates').innerHTML = gates.map(g =>
+  `<div class="gate${g.hot?' hot':''}"><h3>${esc(g.h)}</h3><p>${esc(g.p)}</p>${g.now?`<div class="now">${esc(g.now)}</div>`:''}</div>`).join('');
+
+const pbs = [
+  {h:'主方案：Tenerife → leo_freeflyer', d:'火箭陆运到 Tenerife，租用公开发射台（$3,000/次），方位 86.5° 入轨，部署输电卫星。',
+   q:351456, steps:['注册蓝图','上传程序 ×3','飞行台架 ×3','碎片台架 ×2','发射台付费策略','造套件','陆运火箭','上台绑定','发射','部署并绑定','上面级处置'], costed:[4,5,6,7,8,9,10,11,12]},
+  {h:'后备：Esrange → sso_polar', d:'原地发射，不用运、不用租；输电耦合 0.88，日照 0.88–0.98，比 LEO 更有利。',
+   q:109620, steps:['注册蓝图','上传程序 ×3','飞行台架 ×3','碎片台架 ×2','造套件','上台绑定','发射','部署并绑定','上面级处置'], costed:[2,3,4,5,6]}
+];
+document.getElementById('pbs').innerHTML = pbs.map(b =>
+  `<div class="pb"><h3>${esc(b.h)}</h3><p>${esc(b.d)}</p>
+   <div class="steps">${b.steps.map((s,i)=>`<i class="${b.costed.includes(i)?'c':''}">${esc(s)}</i>`).join('')}</div>
+   <div class="bar"><span style="width:${(b.q/400000*100).toFixed(1)}%"></span></div>
+   <div class="small">报价 $${b.q.toLocaleString('en-US')} / 上限 $400,000（描边的是要花钱的步骤）· 现在：停在第一步，等门槛</div></div>`).join('');
+
+const ready = [
+  ['架构与代码','<span class="y">完成</span>','剧本执行器、无人值守门槛、单一下单层、防护、预算，7 套测试共 407 项通过'],
+  ['数据层','<span class="y">运行中</span>','本机摄取（数据延迟数秒）、Azure 镜像、每 60 秒风险和电价采样'],
+  ['思考与值守','<span class="y">运行中</span>','Fable 5.2 策略官和解说员、告警哨兵、RFP 值守'],
+  ['发射剧本','<span class="y">已挂上</span>','Tenerife v2、Esrange v2，放笔前已过一轮对抗式审查并修复'],
+  ['live 执行器','<span class="w">等你放笔</span>','放笔后才会下单；按现在行情什么都不会做'],
+  ['零风险交易','<span class="w">等你决定</span>','出租 Esrange 发射台和地面站（约 +$5k）、卖程序授权（约 +$4k，建议不卖）'],
+  ['助推器回收','<span class="w">分析中</span>','燃料已付的火箭发射并回收助推器，可能小幅抬高 NEV'],
+  ['评审提交材料','<span class="w">准备中</span>','README、架构说明、60 秒视频脚本；公开仓库和提交由你操作']
+];
+document.getElementById('ready').innerHTML = ready.map(r => `<tr><td>${esc(r[0])}</td><td class="st">${r[1]}</td><td>${esc(r[2])}</td></tr>`).join('');
+}
+</script>
+</body>
+</html>

@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+_TEAM_ONLY = {"SPACERACE_API_TOKEN", "SPACERACE_API_URL", "PG_DSN"}
 ENV_FILE = Path(__file__).resolve().parent.parent / ".env"  # team MagicalS; never SZX match.env
 GROUND = Path(__file__).resolve().parent
 DATA = GROUND / "data"
@@ -35,6 +36,8 @@ def get_env(name: str, default: str | None = None) -> str | None:
     v = _file_env().get(name)          # team .env first (MagicalS isolation), then process env
     if v:
         return v
+    if name in _TEAM_ONLY:                 # fail closed: never take these from the shell
+        return default
     return os.environ.get(name) or default
 
 
@@ -56,6 +59,8 @@ def make_client(source: str = "daemon"):
         from .spacerace_client import SpaceRaceClient
     except ImportError:
         from spacerace_client import SpaceRaceClient
+    if not get_env("SPACERACE_API_TOKEN") or not get_env("SPACERACE_API_URL"):
+        raise RuntimeError("team .env lacks SPACERACE_API_URL/TOKEN (no shell fallback)")
     return SpaceRaceClient(
         base_url=get_env("SPACERACE_API_URL"),
         token=get_env("SPACERACE_API_TOKEN"),

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+_TEAM_ONLY = {"SPACERACE_API_TOKEN", "SPACERACE_API_URL", "PG_DSN"}
 ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
 
 
@@ -34,6 +35,8 @@ def get(name: str, default: str | None = None) -> str | None:
     v = _file_env().get(name)
     if v:
         return v
+    if name in _TEAM_ONLY:                 # fail closed: never take these from the shell
+        return default
     return os.environ.get(name) or default
 
 

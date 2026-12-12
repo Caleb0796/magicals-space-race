@@ -19,17 +19,21 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from daemon import budget, config, env, guard, m1  # noqa: E402
+from daemon import budget, config, env, guard, m1, playbook  # noqa: E402
 
 
 def snapshot(conn, state: dict) -> dict:
     t, pulse = m1.latest_packet(conn, "telemetry_pulse")
-    out: dict = {"tick": t, "writer": None, "tasks": {}, "guard": [], "stands_open": [], "budget": None}
+    out: dict = {"tick": t, "writer": None, "tasks": {}, "playbooks": {}, "guard": [], "stands_open": [],
+                 "budget": None}
     r = conn.execute("SELECT value FROM meta WHERE key = 'writer'").fetchone()
     out["writer"] = r[0] if r else None
     cat = state.setdefault("catalog", config.load_catalog())
     for (task_id,) in conn.execute("SELECT DISTINCT task_id FROM fsm WHERE kind = 'task' ORDER BY 1").fetchall():
         try:                                   # one odd task (e.g. hand-written rows) must not blank the rest
+            if playbook.spec(conn, task_id) is not None:     # playbook executor (daemon/playbook.py)
+                out["playbooks"][task_id] = playbook.plan_next(conn, task_id, t, catalog=cat).brief()
+                continue
             cur = m1.current(conn, task_id)
             if cur["step"] in m1.TERMINAL:
                 out["tasks"][task_id] = {"step": cur["step"], "kind": "done"}

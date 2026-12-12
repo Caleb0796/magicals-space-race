@@ -385,3 +385,166 @@ def status(conn, tick: int | None = None) -> dict:
     return {"row": row, **u,
             "spendable_above_floor": None if cash is None else cash - u["open_usd"] - floor,
             "endgame_start_tick": start, "endgame_end_tick": end}
+
+
+# ---------------------------------------------------------------- action quotes (zero-g route)
+# One entry point for every costed kind: quote_action(action, catalog=None, conn=None) -> float | None.
+# None = no quote => reserve()/send_batch refuse (a missing quote is never 0).
+
+FREE_KINDS = ("register_blueprint", "upload_site_autonomy", "bind_site_autonomy", "upload_flight_software",
+              "bind_flight_software", "deploy_kit", "transfer_cargo", "set_peering_policy", "set_policy",
+              "refuel_assembly", "launch_transit", "scrap_assembly",
+              # trade route (research/trade/licensing.md): listings, tariffs and license accepts cost $0
+              # (an accepted software_license escrows nothing of ours; send_batch refuses every other term)
+              "publish_service_listing", "cancel_listing", "accept_p2p_contract", "set_earth_pad_tariff")
+COSTED_KINDS = ("spot_trade", "build_assembly", "earth_surface_transfer")
+
+
+def _config():
+    try:
+        from . import config
+    except ImportError:
+        import config  # type: ignore
+    return config
+
+
+def _cat(catalog):
+    return catalog if catalog is not None else _config().load_catalog_latest()
+
+
+def _ceil_cents(x: float) -> float:
+    return math.ceil(round(x * 100.0, 6)) / 100.0
+
+
+def quote_spot_buy(catalog: dict | None, commodity: str, tonnes, node_id: str | None = None) -> float | None:
+    """Conservative spot BUY quote (SKILL_live 4.3 item 4):
+        tonnes x mid x 1.07 (ask) x exp(k x tonnes) (AMM; end-of-trade price >= the integrated average)
+    mid = max(spot_prices_by_hub[node][c], spot_prices_earth[c] x spaceport mult). The hub mid already carries the
+    regional mult (silicon 1656 = 1800 x 0.92), so the mult is applied once, never twice.
+    k = 0.00026 for lox/lh2/rp1/lch4, 0.0052 otherwise. mult = propellant_cost_mult for propellants+xenon,
+    manufacturing_cost_mult otherwise. Checked >= real fills at Esrange t2675 ($132 lox, $297 lch4, $548 lh2)."""
+    cfg = _config()
+    t = _num(tonnes)
+    if not catalog or t is None or t <= 0:
+        return None
+    sp_id = cfg.HOME if node_id in (None, "earth") else node_id
+    earth = _num((catalog.get("spot_prices_earth") or {}).get(commodity))
+    hub = _num(((catalog.get("spot_prices_by_hub") or {}).get(sp_id) or {}).get(commodity))
+    sp = cfg.spaceport(catalog, sp_id)
+    key = "propellant_cost_mult" if commodity in cfg.PROPELLANT_MULT_CLASS else "manufacturing_cost_mult"
+    mult = _num(sp.get(key))
+    cands = [p for p in (hub, None if earth is None or mult is None else earth * mult) if p is not None and p > 0]
+    if not cands:
+        return None
+    k = cfg.AMM_K_PROPELLANT if commodity in cfg.PROPELLANTS else cfg.AMM_K_OTHER
+    return _ceil_cents(t * max(cands) * cfg.ASK_MULT * math.exp(k * t))
+
+
+def _registered_blueprint(conn, bp_id: str) -> dict | None:
+    """frame + modules of a blueprint we registered (by name, or by the bp-* id in its receipt)."""
+    if conn is None:
+        return None
+    rows = conn.execute(
+        """SELECT actions->0, receipts FROM action_batches
+            WHERE actions->0->>'kind' = 'register_blueprint' ORDER BY id DESC""").fetchall()
+    if not conn.autocommit and conn.info.transaction_status == psycopg.pq.TransactionStatus.INTRANS:
+        conn.rollback()
+    for a, rec in rows:
+        ids = {a.get("name")} | {(e.get("data") or {}).get("created_id") for e in (rec or [])}
+        if bp_id in ids:
+            return {"frame": a.get("frame"), "modules": a.get("modules") or []}
+    return None
+
+
+def blueprint_base_usd(catalog: dict | None, bp_id: str, conn=None) -> float | None:
+    """Sum of catalog module import_cost for frame + modules (no 1.25 markup: SZX T3 import_cost 200,000 ->
+    cost_basis 212,000 at x1.06), or a receipt-derived base price. None if any part is unknown."""
+    cfg = _config()
+    known = cfg.ROUTE.get("blueprint_base_usd", {}).get(bp_id)
+    if known is not None:
+        return float(known)
+    comp = cfg.ROUTE.get("blueprints", {}).get(bp_id) or _registered_blueprint(conn, bp_id)
+    if not comp or not catalog or not comp.get("frame"):
+        return None
+    price = {m.get("kind"): _num(m.get("import_cost")) for m in catalog.get("modules") or []}
+    parts = [comp["frame"]] + list(comp.get("modules") or [])
+    if any(price.get(p) is None for p in parts):
+        return None
+    return float(sum(price[p] for p in parts))
+
+
+def quote_build(catalog: dict | None, action: dict, conn=None) -> float | None:
+    """build_assembly cash quote = blueprint base x spaceport manufacturing_cost_mult (x 1.08 if insured).
+    Off-Earth local fabrication is $0 cash but is not part of this route (send_batch refuses it)."""
+    cfg = _config()
+    catalog = _cat(catalog)
+    if not catalog:
+        return None
+    base = blueprint_base_usd(catalog, action.get("blueprint_id"), conn)
+    mult = _num(cfg.spaceport(catalog, action.get("node_id")).get("manufacturing_cost_mult"))
+    if base is None or mult is None:
+        return None
+    return _ceil_cents(base * mult * (cfg.INSURANCE_MULT if action.get("insured") is True else 1.0))
+
+
+def great_circle_km(catalog: dict | None, a: str, b: str) -> float | None:
+    """Haversine km between two catalog earth_spaceports (lat/lon); None if either is unknown."""
+    cfg = _config()
+    catalog = _cat(catalog) or {}
+    pa, pb = cfg.spaceport(catalog, a), cfg.spaceport(catalog, b)
+    la1, lo1, la2, lo2 = (_num(pa.get("lat_deg")), _num(pa.get("lon_deg")), _num(pb.get("lat_deg")),
+                          _num(pb.get("lon_deg")))
+    if None in (la1, lo1, la2, lo2):
+        return None
+    r = float((cfg.ROUTE.get("surface_transfer") or {}).get("earth_radius_km") or 6371.0)
+    p1, p2, dp, dl = map(math.radians, (la1, la2, la2 - la1, lo2 - lo1))
+    h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(min(1.0, math.sqrt(h)))
+
+
+def quote_surface_transfer(catalog: dict | None, action: dict) -> float | None:
+    """earth_surface_transfer, conservative: (billed assembly mass + cargo t) x great-circle km x $/t-km.
+    The billed mass of an assembly is the FULL fueled mass from config.ROUTE (no doc says whether tank
+    propellant is billed). Unknown assembly, spaceport or cargo => None (never 0)."""
+    cfg = _config()
+    st = cfg.ROUTE.get("surface_transfer") or {}
+    rate = _num(st.get("usd_per_t_km"))
+    km = great_circle_km(_cat(catalog), action.get("from_spaceport"), action.get("to_spaceport"))
+    if rate is None or km is None or km <= 0:
+        return None
+    t = 0.0
+    if action.get("assembly_id") is not None:
+        m = _num((st.get("billed_mass_t") or {}).get(action.get("assembly_id")))
+        if m is None or m <= 0:
+            return None
+        t += m
+    cargo = action.get("cargo") or {}
+    if not isinstance(cargo, dict):
+        return None
+    for v in cargo.values():
+        x = _num(v)
+        if x is None or x < 0:
+            return None
+        t += x
+    if t <= 0:
+        return None
+    return _ceil_cents(t * km * rate)
+
+
+def quote_action(action: dict, catalog: dict | None = None, conn=None) -> float | None:
+    """USD to reserve before sending `action`. 0.0 for free kinds and spot SELLs; None if unknown/unpriceable."""
+    k = (action or {}).get("kind")
+    if k in FREE_KINDS:
+        return 0.0
+    if k == "spot_trade":
+        d = _num(action.get("delta_tonnes"))
+        if d is None or d == 0:
+            return None
+        if d < 0:
+            return 0.0
+        return quote_spot_buy(_cat(catalog), action.get("commodity"), d, action.get("node_id"))
+    if k == "build_assembly":
+        return quote_build(catalog, action, conn)
+    if k == "earth_surface_transfer":
+        return quote_surface_transfer(catalog, action)
+    return None

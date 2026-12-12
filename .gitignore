@@ -6,8 +6,17 @@ pg/
 logs/
 ground/data/
 ops/live/
-research/
 .venv
 *.log
 .DS_Store
 ops/catalog_live.json
+swarm/state.json
+# research: publish the agents' reasoning (*.md) and analysis code (*.py); keep raw data and internal checklists out
+research/**
+!research/**/
+!research/**/*.md
+!research/**/*.py
+research/submission/PUBLISH_STEPS.md
+research/submission/repo_checklist.md
+research/submission/recording_60s.md
+docs/AZURE.local.md

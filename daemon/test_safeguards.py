@@ -144,7 +144,7 @@ def test_a():
                       client=cl)
         check("A: teammates' 989k in the hour + 400k quote > 1.3M cap -> refused, nothing sent",
               r["state"] == "REFUSED" and "hourly_cap" in r["reason"] and "external" in r["reason"] and not cl.sent, r)
-        r = m2.submit(c, task_id="T", step="buy", sub="lox1", attempt=3, action=buy, quote_usd=70_000.0, tick=1163,
+        r = m2.submit(c, task_id="T", step="buy", sub="lox1", attempt=3, action=buy, quote_usd=round(max(70_000.0, budget.quote_action(buy) or 0) * 1.02, 2), tick=1163,
                       client=cl)
         check("A: a quote that fits floor + cap is reserved and sent", r["state"] == "QUEUED" and len(cl.sent) == 1, r)
         db.receipt(1164, "bought 415.00t lox at earth_ladakh for $66000 ($159/t)")

@@ -11,6 +11,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 CATALOG = REPO / "ops" / "catalog.json"
+CATALOG_LIVE = REPO / "ops" / "live" / "catalog.json"   # free_read refresh (newer tick wins in load_catalog_latest)
 
 # ---- money (plan §6.11)
 FLOOR_USD = 500_000                 # button range 200k..2M
@@ -59,6 +60,106 @@ ALLOWED_KINDS = {
     "first_flight": ["set_peering_policy", "spot_trade", "refuel_assembly", "upload_flight_software",
                      "bind_flight_software", "launch_transit"],
 }
+# zero-g route (research/zerog/actions_factory.json). Write it to meta['allowed_kinds'] to enable;
+# ground/send_batch.DEFAULT_ALLOWED is NOT widened. scrap_assembly is never in a default list.
+ALLOWED_KINDS["zero_g_route"] = [
+    "set_peering_policy", "spot_trade", "refuel_assembly", "register_blueprint", "build_assembly",
+    "upload_site_autonomy", "bind_site_autonomy", "upload_flight_software", "bind_flight_software",
+    "launch_transit", "deploy_kit", "set_policy", "transfer_cargo",
+]
+# Tenerife beam route (ops/playbooks/tenerife_beam_v1.json): the brain writes this list to meta['allowed_kinds'].
+ALLOWED_KINDS["tenerife_beam"] = [
+    "set_peering_policy", "register_blueprint", "build_assembly", "earth_surface_transfer",
+    "upload_site_autonomy", "bind_site_autonomy", "upload_flight_software", "bind_flight_software",
+    "launch_transit", "deploy_kit",
+]
+
+# ---- zero-g manufacturing route (send_batch validation + budget.quote_action)
+PROPELLANTS = ("lox", "lh2", "rp1", "lch4")            # AMM k = 0.00026 (SKILL_live 4.3 item 4)
+AMM_K_PROPELLANT = 0.00026
+AMM_K_OTHER = 0.0052                                   # xenon, metals, parts, rare; also unlisted (silicon, water_ice)
+PROPELLANT_MULT_CLASS = ("lox", "lh2", "rp1", "lch4", "xenon")   # spaceport propellant_cost_mult; rest manufacturing
+INSURANCE_MULT = 1.08
+ROUTE = {
+    # spot_trade BUY: commodity -> max |delta_tonnes| per single action (node must be HOME or 'earth')
+    "buy_max_t": {"lox": 500.0, "lch4": 500.0, "lh2": 500.0, "structural_parts": 500.0,
+                  "refined_rare": 3.0, "silicon": 3.0, "water_ice": 10.0},
+    # spot_trade SELL (delta < 0): only these physically returned exports, only at an earth_* node
+    "export_goods": ("zero_g_biopharma", "zblan_fiber", "zero_g_semiconductors", "pgms", "thorium_isotopes",
+                     "refined_rare"),
+    "sell_max_t": 500.0,
+    "max_launch_cargo_t": 13.5,        # Starter payload incl. kit (SZX asset.md); cargo alone must fit
+    "transfer_to_companies": (),       # transfer_cargo gives goods away: recipient must be listed here
+    # blueprint compositions known before a register receipt exists (build quote = sum import_cost x mfg mult)
+    "blueprints": {"magicals_zfab_bp1": {"frame": "frame_orbital",
+                                         "modules": ["shipyard_core", "solar_array", "radiator"]}},
+    # blueprints whose base price is known only from receipts (211,034 at Ladakh / 1.06 = 199,089)
+    "blueprint_base_usd": {"bp_starter_lifter_mk1": 199_100.0},
+    # scrap_assembly must carry {"_approval": {"req_id": "scrap:<assembly_id>..."}} with an approved
+    # human_requests row (daemon/stand.check_approval); send_batch strips the marker before persist/POST
+    "approval_field": "_approval",
+    # ---- Tenerife beam route (ops/playbooks/tenerife_beam_v1.json; owner 2026-12-12 13:48 gated auto-launch)
+    # set_peering_policy: non-zero fee ceilings only up to these values (send_batch hard caps 5000 / 100).
+    # Remove the key (or set None) to go back to "both fees must be 0".
+    "peering_max_fees": {"max_auto_pad_fee": 3000.0, "max_auto_relay_fee": 0.0},
+    # Earth spaceports besides HOME where build_assembly (cash) and surface launches are allowed. Kits cannot ride
+    # earth_surface_transfer (cargo = commodities only), so the payload kit is built at the launch site.
+    "build_spaceports": ("earth_tenerife",),
+    "launch_spaceports": ("earth_tenerife",),
+    # surface launches to these destinations only from the pinned spaceport, and only when the newest pulse
+    # shows the rocket there (unknown origin => refused): a lagging pulse can never fly the Tenerife plan
+    # from the Esrange pad (az 86.5 is also inside the Esrange corridor).
+    "launch_origin_for_destination": {"leo_freeflyer": "earth_tenerife"},
+    # earth_surface_transfer quote: billed mass x great-circle km x usd_per_t_km. Conservative: the full fueled
+    # Starter (43.6 t dry + 520 t propellant) is billed; unknown assembly => no quote (never 0).
+    "surface_transfer": {"usd_per_t_km": 0.08, "earth_radius_km": 6371.0,
+                         "spaceports": ("earth_esrange", "earth_tenerife"),
+                         "billed_mass_t": {"asm_starter_lifter_1": 563.6}},
+}
+ROUTE["blueprints"]["magicals_beam_tf1"] = {"frame": "frame_orbital",
+                                           "modules": ["solar_power_transmitter", "radiator"]}
+# backup playbook ops/playbooks/esrange_beam_v1.json: same station, own name (a second register of one name may fail)
+ROUTE["blueprints"]["magicals_beam_es1"] = dict(ROUTE["blueprints"]["magicals_beam_tf1"])
+
+# ---- trade route (research/trade/licensing.md, research/trade/tariffs.md; ops/playbooks/trade_*_v1.json)
+# All $0 kinds. meta['allowed_kinds'] is ONE list: the brain writes the union of the active route's list and
+# this one, or trade actions are refused. DEFAULT_ALLOWED in ground/send_batch.py is NOT widened.
+COMPANY_ID = "co-38557"
+ALLOWED_KINDS["trade"] = [
+    "upload_flight_software", "upload_site_autonomy", "publish_service_listing", "cancel_listing",
+    "accept_p2p_contract", "set_earth_pad_tariff",
+]
+ROUTE["listing_kinds"] = ("software_license", "launch_rideshare")   # publish_service_listing service_kind
+ROUTE["listing_max_capacity"] = 50.0
+ROUTE["listing_description_max"] = 160          # /v1/p2p/listings shows ~160 chars; longer text is cut
+# set_earth_pad_tariff: spaceport_id must be HOME; with public_access true both fees are required, in range
+ROUTE["tariff"] = {"launch_fee_usd": (1000.0, 10000.0), "dish_peering_fee_usd": (5.0, 100.0)}
+# software licensing: program upload name -> floor price (listing unit_price >= it; accepted payment >= it).
+# Program ids (gnc-*/edge-*) come from our upload receipts in action_batches; "program_ids" pins them by hand.
+ROUTE["licensing"] = {
+    "programs": {
+        "mgs_lic_es_ascent": {"kind": "upload_flight_software", "price_usd": 4000.0},
+        "mgs_lic_tf_ascent": {"kind": "upload_flight_software", "price_usd": 4500.0},
+        "mgs_lic_fdir": {"kind": "upload_site_autonomy", "price_usd": 4000.0},
+    },
+    "program_ids": {},                           # optional manual pin {name: "gnc-123"}
+    "contracts_path": str(REPO / "ops" / "live" / "p2p_contracts.json"),   # free_read p2p_contracts
+    "listings_path": str(REPO / "ops" / "live" / "p2p_listings.json"),     # free_read p2p_listings
+    "contracts_max_age_s": 180,                  # accept only against a fresh free read
+    "open_statuses": ("proposed",),              # PROTOCOL_ICD: proposed | active | completed | defaulted
+    "resolved_statuses": ("completed", "expired", "cancelled"),   # canary: earlier accept no longer pending
+    "min_deadline_margin_ticks": 4,              # deadline_tick >= now + 4 (accept must execute first)
+    "max_deadline_ahead_ticks": 600,             # deadline_tick <= now + 600 (a long contract would hold the canary)
+    "last_accept_tick": MATCH_END_TICK - 10,
+    "max_accepts": 20,
+}
+
+
+
+def load_catalog_latest() -> dict | None:
+    """Newest of ops/live/catalog.json and ops/catalog.json by 'tick' (prices drift; module list does not)."""
+    cats = [c for c in (load_catalog(CATALOG_LIVE), load_catalog(CATALOG)) if isinstance(c, dict)]
+    return max(cats, key=lambda c: c.get("tick") or 0) if cats else None
 
 
 def load_catalog(path: Path = CATALOG) -> dict | None:

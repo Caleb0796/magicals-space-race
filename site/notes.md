@@ -1,5 +1,7 @@
 # site/ — onboard step_site programs (site line, match 2026-12-12)
 
+> Provenance: this procedure came from the sister team SZX's site line, so the example upload names below keep their `szx_` prefix. MagicalS uploads under `magicals_*` names (see `ops/playbooks/*_beam_v1.json`, e.g. `magicals_stage_safe_v2c_es`, `magicals_beam_v1_es`); the playbook executor runs the upload, stand and bind steps.
+
 1. **Upload now, before any launch** (no assembly needed; whether upload costs anything is not stated in the docs): `{"kind":"upload_site_autonomy","name":"szx_compute_v1","source":<site/compute_v1.py text>}` and `{"kind":"upload_site_autonomy","name":"szx_launcher_safe_v1","source":<site/launcher_safe_v1.py text>}`. Each returns an `edge-*` id. A stand may use `{"program_id":"edge-…","scenario":"kessler_debris","ticks":72,"seed":42}` instead of the inline `code` in `site/stand_autonomy*.json`.
 2. **Qualify** ($750 each, `POST /v1/company/test-stand/autonomy`): station = `site/stand_autonomy.json` (kessler_debris); launcher = `site/stand_autonomy_launcher.json` (kessler_debris); optional station `site/stand_autonomy_conjunction.json` (orbital_conjunction). It passes only with `outcome: "survived"`. Record `ticks_run`, `min_health` and any evade or duty cost the receipt shows.
 3. **Rocket on arrival at leo_return (same tick as the arrival event):** `{"kind":"bind_site_autonomy","assembly_id":"<rocket asm id>","program_id":"szx_launcher_safe_v1"}`.

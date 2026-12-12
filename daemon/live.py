@@ -6,7 +6,8 @@ Per tick (tick_ms from meta budget, 2.5 s today):
   - every N ticks: check the local feed (MagicalS: ground/ingest.py fills stream_packets; daemon/sync.LocalFeed)
   - m2.tick on the LEDGER tick (max synced tick; never an estimate ahead of the server)
   - only on a FRESH pass (a sync just ran and the newest pulse tick advanced): Safeguard A cash refresh,
-    guard scan + act (B overwrite, health, events), M1 advance of every open launch task (C stock, D gate).
+    guard scan + act (B overwrite, health, events), M1 advance of every open launch task (C stock, D gate),
+    then one advance per open playbook (daemon/playbook.py; sends for at most one step each).
     A stale feed (no new pulse for 3 syncs) => no actions at all + one human_requests row (fail closed).
   - one status line per sync (~10 ticks) + meta 'daemon_status' heartbeat.
 Exit codes: 0 handed back / done, 2 refused (writer != daemon), 3 writer lock held elsewhere / lost.
@@ -23,7 +24,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from daemon import budget, config, guard, handover, m1, m2, safeguards  # noqa: E402
+from daemon import budget, config, guard, handover, m1, m2, playbook, safeguards  # noqa: E402
 
 EXIT_OK, EXIT_REFUSED, EXIT_LOCK = 0, 2, 3
 LAUNCH_TERMINAL = m1.TERMINAL
@@ -158,6 +159,24 @@ class Live:
             res[tid] = last
         return res
 
+    def advance_playbooks(self, T: int) -> dict:
+        """Open playbooks (daemon/playbook.py): one advance per playbook per fresh pass (sends for at
+        most one step). One bad playbook never stops the others."""
+        res = {}
+        for pid in playbook.playbook_ids(self.conn):
+            try:
+                r = playbook.advance(self.conn, pid, T, client=self.client, writer="daemon", catalog=self.catalog)
+                p = r.get("proposal") or {}
+                res[pid] = {"step": p.get("step"), "kind": p.get("kind"), "why": p.get("why"),
+                            "sent": r.get("sent"), "skipped": r.get("skipped")}
+            except Exception as e:  # noqa: BLE001
+                if not self.conn.autocommit:
+                    self.conn.rollback()
+                res[pid] = {"kind": "error", "why": repr(e)[:200]}
+                self.human("incident", f"playbook {pid}: advance error {e!r}"[:180],
+                           f"pberr:{pid}:{type(e).__name__}", {"playbook": pid}, T)
+        return res
+
     def heartbeat(self, line: dict) -> None:
         self.conn.execute("""INSERT INTO meta (key, value) VALUES ('daemon_status', %s)
                              ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()""",
@@ -195,7 +214,7 @@ class Live:
                     self.human("incident", "daemon: feed check failing 3x in a row (no new data, no actions)",
                                f"syncfail:{int(time.time() // 600)}", {"error": out["sync_error"]})
             pt, _ = m1.latest_packet(c, "telemetry_pulse")
-            if pt is not None and (self.last_pulse_tick is None or pt > self.last_pulse_tick):
+            if "sync_error" not in out and pt is not None and (self.last_pulse_tick is None or pt > self.last_pulse_tick):
                 out["fresh"] = True
                 self.stale = 0
                 self.last_pulse_tick = pt
@@ -219,6 +238,7 @@ class Live:
                                         and (p.get("m2") or {}).get("state") not in (None, "REFUSED", "LOCKED")
                                         and not (p.get("m2") or {}).get("existing")]}
             out["tasks"] = self.advance_tasks(T)
+            out["playbooks"] = self.advance_playbooks(T)
         if out["synced"]:
             self.status_line(out)
         return out
@@ -233,7 +253,8 @@ class Live:
         except Exception:  # noqa: BLE001
             ext = None
         g = out.get("guard") or {}
-        tasks = {k: f"{(v or {}).get('step')}/{(v or {}).get('kind')}" for k, v in (out.get("tasks") or {}).items()}
+        tasks = {k: f"{(v or {}).get('step')}/{(v or {}).get('kind')}"
+                 for k, v in {**(out.get("tasks") or {}), **(out.get("playbooks") or {})}.items()}
         line = {"at": time.strftime("%H:%M:%S"), "T": T, "fresh": out["fresh"],
                 "sync_new": (out.get("sync") or {}).get("new_rows"), "sync_error": out.get("sync_error"),
                 "cash": (st.get("row") or {}).get("cash_usd"), "cash_tick": (st.get("row") or {}).get("cash_tick"),

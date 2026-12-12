@@ -1,0 +1,23 @@
+{
+ "id": "trade_tariffs_v1",
+ "auto": true,
+ "max_total_usd": 0,
+ "max_launches": 0,
+ "_readme": "Zero-cost public tariff on our Earth pad + 150 Mbps dish at earth_esrange, plus a discovery listing. Fees undercut Tenerife ($3,000 + $24/pass). Not exclusive. Revenue is opportunistic; see research/trade/tariffs.md. Before our own launch window, re-run set_earth_pad_tariff with public_access false if a rival lease is blocking the pad.",
+ "steps": [
+  {
+   "id": "tariff_esrange",
+   "actions": [
+    {"kind": "set_earth_pad_tariff", "spaceport_id": "earth_esrange", "public_access": true, "launch_fee_usd": 2900, "dish_peering_fee_usd": 22}
+   ],
+   "note": "free; undercuts Tenerife $3,000/$24, Alcantara $3,800/$40, Mojave $4,500/$45"
+  },
+  {
+   "id": "advert_esrange",
+   "actions": [
+    {"kind": "publish_service_listing", "service_kind": "launch_rideshare", "node_id": "earth_esrange", "unit_price": 2900, "capacity": 4, "description": "Polar Earth pad + 150 Mbps dish peering ($22/pass) at earth_esrange (lat 67.9): sees polar/SSO orbits on most passes"}
+   ],
+   "note": "free listing on /v1/p2p/listings, same service_kind as Mojave/Plesetsk adverts"
+  }
+ ]
+}

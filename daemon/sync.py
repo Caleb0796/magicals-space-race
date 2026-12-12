@@ -10,9 +10,7 @@ Call at most once per ~10 ticks (owner cost rule).
 """
 from __future__ import annotations
 
-import importlib.util
 import json
-import subprocess
 from pathlib import Path
 from urllib.parse import quote
 
@@ -21,11 +19,6 @@ import psycopg
 REPO = Path(__file__).resolve().parent.parent
 
 
-def _sfa():
-    spec = importlib.util.spec_from_file_location("ops_sync_from_azure", REPO / "ops" / "sync_from_azure.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def _ingest():
@@ -55,40 +48,6 @@ def follow_epoch(conn, company: str) -> dict | None:
     return {"from": top_cur, "to": int(top_pkt)}
 
 
-class AzureSync:
-    """Callable sync(conn) -> {"azure_rows", "new_rows", "max_tick", "epoch_moved"}. Raises on failure."""
-
-    def __init__(self):
-        m = _sfa()
-        self.host, self.company = m.AZ_HOST, m.COMPANY
-        self._dsn = None
-
-    def _dsn_get(self) -> str:
-        if self._dsn is None:
-            pw = subprocess.run(["security", "find-generic-password", "-a", "ground", "-s", "hackathon-pg", "-w"],
-                                capture_output=True, text=True, check=True, timeout=20).stdout.strip()
-            self._dsn = f"postgresql://ground:{quote(pw, safe='')}@{self.host}:5432/postgres?sslmode=require"
-        return self._dsn
-
-    def __call__(self, conn) -> dict:
-        ing = _ingest()
-        since = conn.execute("SELECT coalesce(max(tick), 0) FROM stream_packets").fetchone()[0] - 2
-        with psycopg.connect(self._dsn_get(), connect_timeout=15, options="-c statement_timeout=20000") as az:
-            az.execute("SET TRANSACTION READ ONLY")
-            rows = az.execute("SELECT stream_epoch, data FROM cloud_feed WHERE tick >= %s ORDER BY stream_epoch, seq",
-                              (since,)).fetchall()
-        new = 0
-        for epoch, pkt in rows:
-            if isinstance(pkt, str):
-                pkt = json.loads(pkt)
-            new += ing.store_packet(conn, {"company_id": self.company, "stream_epoch": epoch, "local_recovery": 0,
-                                           "source": "azure", "packet": pkt})
-        if not conn.autocommit:
-            conn.commit()
-        moved = follow_epoch(conn, company_id(conn, self.company))
-        last = conn.execute("SELECT max(tick) FROM stream_packets").fetchone()[0]
-        return {"azure_rows": len(rows), "new_rows": new, "max_tick": last, "epoch_moved": moved}
-
 
 class LocalFeed:
     """MagicalS live-mode feed check. Packets reach stream_packets through the local ingest
@@ -101,6 +60,10 @@ class LocalFeed:
         self._epoch = None
 
     def __call__(self, conn) -> dict:
+        age = conn.execute("SELECT extract(epoch FROM now() - max(received_at)) FROM stream_packets "
+                           "WHERE kind = 'telemetry_pulse'").fetchone()[0]
+        if age is None or float(age) > 30.0:
+            raise RuntimeError(f"local feed stale: newest telemetry_pulse arrived {age} s ago (ingest down?)")
         n, last, ep = conn.execute(
             "SELECT count(*), max(tick), max(stream_epoch) FROM stream_packets").fetchone()
         new = 0 if self._n is None else n - self._n

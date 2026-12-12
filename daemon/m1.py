@@ -45,6 +45,16 @@ VERIFY_TICKS = 4
 OPEN_BATCH = ("KEYED", "SENT", "QUEUED", "DEFERRED", "UNKNOWN", "RECONCILING", "INCIDENT")
 
 
+def _buy_quote(catalog, com, delta, node_id):
+    """Quote a spot buy the way the sender checks it: never below budget.quote_action (which send_batch
+    enforces as a minimum), never below the old config.quote_spot; +2% for catalog drift between plan and send."""
+    from daemon import budget as _budget
+    act = {"kind": "spot_trade", "node_id": node_id, "commodity": com, "delta_tonnes": delta}
+    qs = [q for q in (_budget.quote_action(act, catalog), config.quote_spot(catalog or config.load_catalog(), com,
+                                                                             delta, node_id)) if q is not None]
+    return round(max(qs) * 1.02, 2) if qs else None
+
+
 @dataclass
 class Proposal:
     kind: str                     # action | transition | wait | approval | problem | done
@@ -379,8 +389,7 @@ def plan_next(conn, task_id: str, tick: int | None = None, catalog: dict | None 
                                 step, action={"kind": "spot_trade", "node_id": f["node_id"],
                                               "commodity": com, "delta_tonnes": delta},
                                 m2_step="buy", sub=sub, attempt=_attempt(bs, "buy", sub),
-                                quote_usd=config.quote_spot(catalog or config.load_catalog(), com, delta,
-                                                            f["node_id"]))
+                                quote_usd=_buy_quote(catalog, com, delta, f["node_id"]))
         return Proposal("transition", "on-hand stock covers the refuel", step, "PROPELLANT_READY",
                         evidence={"on_hand_t": inv, "want_t": want, "earmarked_t": held,
                                   "bought_t": bought_t(conn, task_id)})
