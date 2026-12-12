@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MagicalS 蜂群架构</title>
-<meta name="claude:search" content="Architecture diagram of an autonomous space-company swarm for the Space Race hackathon. Shows the data plane, a Claude Fable strategist, the gated playbook executor, the single-writer lock and onboard flight software as a left-to-right system map, followed by the hands-off gate pipeline, the two armed launch playbooks and a readiness checklist. Dark deep-space page with sky-blue lines and a pink accent.">
+<meta name="claude:search" content="Architecture diagram of an autonomous space-company swarm for the Space Race hackathon. Shows the data plane, a Claude Fable 5.2 decider that sets soft gates, a Haiku narrator, Durable workflow sync, the gated playbook executor, the single-writer lock and onboard flight software as a left-to-right system map, followed by the hands-off gate pipeline, the two armed launch playbooks and a readiness checklist. Dark deep-space page with sky-blue lines and a pink accent.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&family=Noto+Sans+SC:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -56,18 +56,18 @@ td.st{white-space:nowrap}
 
 <section class="band"><div class="wrap">
   <h1>MagicalS 蜂群架构</h1>
-  <p class="lead">设计和代码都已完成并通过测试，9 个角色正在线上运行。执行器正等你放笔：放笔后，它在 $400k 预算内、只在门槛全部满足时自主下单。</p>
+  <p class="lead">14:09 起完全自主运行：Fable 5.2 约每 50 秒看一次行情做软决策，代码守住硬护栏，执行器只在门槛全部满足时下单。第一批自主动作已经完成：Fable 决定开放 Esrange 发射台出租，执行器在 tick 4726 和 4736 下单成功。</p>
   <div class="kpis">
-    <div class="kpi"><strong>9 / 10</strong><span>角色在线（缺 live 执行器）</span></div>
-    <div class="kpi hot"><strong>observer</strong><span>当前下单方状态</span></div>
-    <div class="kpi"><strong>2 套</strong><span>发射剧本已挂上（都被门槛挡住）</span></div>
-    <div class="kpi"><strong>407</strong><span>项 daemon 测试通过</span></div>
+    <div class="kpi"><strong>11</strong><span>个角色在线</span></div>
+    <div class="kpi hot"><strong>daemon</strong><span>唯一下单方 · 14:09 放笔</span></div>
+    <div class="kpi"><strong>hold</strong><span>Fable 当前决策（风险 100%）</span></div>
+    <div class="kpi"><strong>534</strong><span>项 daemon 测试通过</span></div>
     <div class="kpi"><strong>$400k</strong><span>预算上限 · 底线 $3,506,000</span></div>
   </div>
 
   <figure>
     <div class="scroll">
-    <svg class="map" viewBox="0 0 1200 600" role="img" aria-label="自主蜂群系统图：比赛服务器的免费数据流经本机摄取和 Azure 镜像进入账本；Fable 5.2 策略层和值守角色读取账本；剧本执行器通过门槛和单一下单锁向服务器发出动作；飞船上的程序在轨本地运行。">
+    <svg class="map" viewBox="0 0 1200 600" role="img" aria-label="自主蜂群系统图：比赛服务器的免费数据流经本机摄取和 Azure 镜像进入账本，并同步成 Durable 流转记录；Fable 5.2 决策者读取数字快照，选剧本、调软门槛；剧本执行器通过门槛和单一下单锁向服务器发出动作；飞船上的程序在轨本地运行。">
       <defs>
         <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8fd3ff"/></marker>
         <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff5c8a"/></marker>
@@ -104,14 +104,17 @@ td.st{white-space:nowrap}
         <rect x="210" y="356" width="180" height="58" rx="8" fill="#0a1430" stroke="#8fd3ff" stroke-dasharray="5 4"/>
         <text x="300" y="380" text-anchor="middle" font-weight="600">Azure 镜像</text>
         <text x="300" y="399" text-anchor="middle" fill="#a9b6d8" font-size="11.5">feed-magicals → PG magicals</text>
+        <rect x="210" y="492" width="180" height="58" rx="8" fill="#0a1430" stroke="#ff5c8a" stroke-dasharray="5 4"/>
+        <text x="300" y="516" text-anchor="middle" font-weight="600">Durable 流转</text>
+        <text x="300" y="535" text-anchor="middle" fill="#a9b6d8" font-size="11.5">每步一条 · 等凭据补传</text>
         <!-- think / watch -->
         <rect x="470" y="76" width="180" height="70" rx="8" fill="#0a1430" stroke="#ff5c8a" stroke-width="2"/>
-        <text x="560" y="102" text-anchor="middle" font-weight="700">策略官</text>
+        <text x="560" y="102" text-anchor="middle" font-weight="700">Fable 决策者</text>
         <text x="560" y="121" text-anchor="middle" fill="#a9b6d8" font-size="11.5">Claude Fable 5.2 · high</text>
-        <text x="560" y="136" text-anchor="middle" fill="#a9b6d8" font-size="11.5">每 40 tick 出决策</text>
+        <text x="560" y="136" text-anchor="middle" fill="#a9b6d8" font-size="11.5">每 20 tick · 只看数字</text>
         <rect x="470" y="164" width="180" height="58" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
         <text x="560" y="188" text-anchor="middle" font-weight="600">解说员</text>
-        <text x="560" y="207" text-anchor="middle" fill="#a9b6d8" font-size="11.5">Fable 5.2 · narration.log</text>
+        <text x="560" y="207" text-anchor="middle" fill="#a9b6d8" font-size="11.5">Haiku 5.5 · 只选句子</text>
         <rect x="470" y="240" width="180" height="58" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
         <text x="560" y="264" text-anchor="middle" font-weight="600">告警哨兵</text>
         <text x="560" y="283" text-anchor="middle" fill="#a9b6d8" font-size="11.5">下单 · 扣费 · 碰撞 · 断流</text>
@@ -134,7 +137,7 @@ td.st{white-space:nowrap}
         </g>
         <rect x="740" y="274" width="180" height="70" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
         <text x="830" y="300" text-anchor="middle" font-weight="600">执行器（live）</text>
-        <text x="830" y="319" text-anchor="middle" fill="#ff5c8a" font-size="11.5">等你放笔</text>
+        <text x="830" y="319" text-anchor="middle" fill="#7be0b0" font-size="11.5">14:09 起自主运行</text>
         <text x="830" y="334" text-anchor="middle" fill="#a9b6d8" font-size="11.5">每 tick 最多推进一步</text>
         <rect x="740" y="366" width="180" height="96" rx="8" fill="#0a1430" stroke="#8fd3ff"/>
         <text x="830" y="392" text-anchor="middle" font-weight="600">单一下单层</text>
@@ -178,6 +181,9 @@ td.st{white-space:nowrap}
           <path d="M920 191 H996" marker-end="url(#a)"/>
           <path d="M920 300 H960 V285 H996" marker-end="url(#a)"/>
           <path d="M920 509 H960 V300" />
+          <path d="M390 322 H418 V488" marker-end="url(#a)" stroke-dasharray="4 4"/>
+          <path d="M390 528 H448 V150 H466" marker-end="url(#a)" stroke-dasharray="2 4"/>
+          <path d="M650 132 H712 V196 H736" marker-end="url(#a)"/>
         </g>
         <!-- order path to server in accent -->
         <g stroke="#ff5c8a" stroke-width="2" fill="none">
@@ -189,39 +195,42 @@ td.st{white-space:nowrap}
           <text x="150" y="124">免费轮询</text>
           <text x="150" y="206">每 60 秒</text>
           <text x="400" y="290">读</text>
-          <text x="660" y="96">建议</text>
+          <text x="656" y="96">选剧本</text>
+          <text x="680" y="186">软门槛</text>
+          <text x="398" y="472">流转</text>
+          <text x="452" y="560">关键事件唤醒</text>
           <text x="938" y="183">绑定</text>
           <text x="938" y="292">绑定</text>
-          <text x="400" y="490" fill="#ff5c8a">唯一的下单路径：动作 → 服务器</text>
+          <text x="470" y="490" fill="#ff5c8a">唯一的下单路径：动作 → 服务器</text>
           <text x="934" y="430" fill="#ff5c8a">放笔</text>
           <text x="664" y="258" fill="#ff5c8a">告警推送</text>
         </g>
       </g>
     </svg>
     </div>
-    <figcaption>数据从左往右流：免费数据进本机账本，并镜像到 Azure；策略和值守角色只读账本；所有下单都必须经过门槛、执行器和单一下单层这一条路（粉色）。飞船上的程序发射后在轨本地运行，不依赖地面。</figcaption>
+    <figcaption>数据从左往右流：免费数据进本机账本，并镜像到 Azure，每一步还会同步成 Durable 流转记录，关键事件会立刻唤醒 Fable；Fable 决策者只读数字快照，负责选剧本、调软门槛，Haiku 解说员和值守角色只读账本；所有下单都必须经过门槛、执行器和单一下单层这一条路（粉色）。飞船上的程序发射后在轨本地运行，不依赖地面。</figcaption>
   </figure>
 </div></section>
 
 <section class="band alt"><div class="wrap">
   <h2>15:00 后无人值守：每一步都要过这些门槛</h2>
-  <p>门槛全部“失败即关闭”：数据缺失或过期，一律当作不通过。按 tick 4373 的行情，第一道就把两套剧本都挡住了。</p>
+  <p>门槛全部“失败即关闭”：数据缺失或过期，一律当作不通过。风险和电价两道是“软门槛”，Fable 可以在限定范围内调；其余都是硬护栏，Fable 改不了。tick 4763 时，第一道就把两套发射剧本都挡住了。</p>
   <div class="gates" id="gates"></div>
 </div></section>
 
 <section class="band"><div class="wrap">
   <h2>两套发射剧本已挂上，哪条先满足就走哪条</h2>
-  <p>两套互斥：一套开始花钱，另一套自动停在原地。共用 $400k 上限和现金底线，全场最多发射一次。</p>
+  <p>两套互斥：一套开始花钱，另一套自动停在原地。共用 $400k 上限和现金底线，全场最多发射一次。另有一套零成本的出租剧本，已由 Fable 决定开启并执行完：发射台每次 $2,900、地面站每次过境 $22，服务广告 lst-43488。</p>
   <div class="pbs" id="pbs"></div>
 </div></section>
 
 <section class="band alt"><div class="wrap">
-  <h2>完成度：设计和代码都已就绪，只差放笔</h2>
+  <h2>完成度：已完全自主运行，只差 Durable 凭据和提交</h2>
   <div class="scroll"><table class="stack">
     <thead><tr><th>部分</th><th>状态</th><th>说明</th></tr></thead>
     <tbody id="ready"></tbody>
   </table></div>
-  <p class="small" style="margin-top:14px">数字来源：本机账本与免费目录（tick 4373）、daemon 测试输出、ops/playbooks/*.json、research/ 下各报告。</p>
+  <p class="small" style="margin-top:14px">数字来源：本机账本、Fable 决策记录与免费目录（tick 4763）、daemon 测试输出、ops/playbooks/*.json、research/ 下各报告。</p>
 </div></section>
 
 <script>
@@ -229,11 +238,12 @@ td.st{white-space:nowrap}
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const gates = [
   {h:'风险连续 ≤10%', p:'目标轨道最近 20 次采样（约 20 分钟）全部 ≤10%，采样中间不能有断档。', now:'现在：leo_freeflyer 100%，sso_polar 100%', hot:true},
-  {h:'电价 ≥ $350/MWh', p:'输电是唯一还没饱和的市场；电价太低时卫星赚不回成本。', now:'现在：最低到过 $177', hot:true},
+  {h:'电价 ≥ $350/MWh', p:'输电是唯一还没饱和的市场；电价太低时卫星赚不回成本。', now:'现在：约 $147（tick 4763）', hot:true},
   {h:'时间窗口', p:'买套件必须在 tick 7700 前，发射在 8600 前；tick 8640 以后一律不发射。', now:''},
   {h:'现金底线与上限', p:'花费后现金不能低于 $3,506,000；单套剧本累计不超过 $400k。', now:''},
   {h:'一次发射 + 路线锁', p:'全场只发一次；天气或发射台原因中止不算次数，会重试。', now:''},
-  {h:'台架先行', p:'3 次飞行台架加 2 次碎片场景台架全部通过，才会花大钱。', now:''}
+  {h:'台架先行', p:'3 次飞行台架加 2 次碎片场景台架全部通过，才会花大钱。', now:''},
+  {h:'Fable 自己估风险、自己定', p:'它可以自定预算 $0–$1M（现金硬底线 $3.0M）、发射 1–2 次（第二次要代码确认首颗卫星在轨健在 100 tick 以上）、开关可选剧本，并把风险门槛调到 5–25%、电价调到 $200–450。决策 60 tick 后失效；hold 不放宽任何东西；别队文字一律看不到。', now:'现在：hold · 预算 $0 · 1 次 · 可选剧本全关（tick 5061）', hot:true}
 ];
 document.getElementById('gates').innerHTML = gates.map(g =>
   `<div class="gate${g.hot?' hot':''}"><h3>${esc(g.h)}</h3><p>${esc(g.p)}</p>${g.now?`<div class="now">${esc(g.now)}</div>`:''}</div>`).join('');
@@ -248,17 +258,21 @@ document.getElementById('pbs').innerHTML = pbs.map(b =>
   `<div class="pb"><h3>${esc(b.h)}</h3><p>${esc(b.d)}</p>
    <div class="steps">${b.steps.map((s,i)=>`<i class="${b.costed.includes(i)?'c':''}">${esc(s)}</i>`).join('')}</div>
    <div class="bar"><span style="width:${(b.q/400000*100).toFixed(1)}%"></span></div>
-   <div class="small">报价 $${b.q.toLocaleString('en-US')} / 上限 $400,000（描边的是要花钱的步骤）· 现在：停在第一步，等门槛</div></div>`).join('');
+   <div class="small">报价 $${b.q.toLocaleString('en-US')} / 上限 $400,000（描边的是要花钱的步骤）· 现在：停在第一步，等门槛（v2，已按放笔前审查修复）</div></div>`).join('');
 
 const ready = [
-  ['架构与代码','<span class="y">完成</span>','剧本执行器、无人值守门槛、单一下单层、防护、预算，7 套测试共 407 项通过'],
+  ['架构与代码','<span class="y">完成</span>','剧本执行器、无人值守门槛、Fable 决策覆盖层（预算、次数、可选剧本）、单一下单层、防护，8 套测试共 534 项通过'],
   ['数据层','<span class="y">运行中</span>','本机摄取（数据延迟数秒）、Azure 镜像、每 60 秒风险和电价采样'],
-  ['思考与值守','<span class="y">运行中</span>','Fable 5.2 策略官和解说员、告警哨兵、RFP 值守'],
+  ['Fable 决策者','<span class="y">运行中</span>','约每 50 秒决策一次，prompt 基于赛前评测满分的总指挥版本；当前 hold'],
+  ['Haiku 解说员','<span class="y">运行中</span>','赛前评测 5/5 的“只从代码写好的句子里选一句”方案'],
+  ['Durable 流转','<span class="w">本地积压</span>','剧本、决策每一步都记成流转，关键事件唤醒 Fable；等主办方发 Durable 凭据后按顺序补传'],
+  ['值守','<span class="y">运行中</span>','告警哨兵、RFP 值守'],
   ['发射剧本','<span class="y">已挂上</span>','Tenerife v2、Esrange v2，放笔前已过一轮对抗式审查并修复'],
-  ['live 执行器','<span class="w">等你放笔</span>','放笔后才会下单；按现在行情什么都不会做'],
-  ['零风险交易','<span class="w">等你决定</span>','出租 Esrange 发射台和地面站（约 +$5k）、卖程序授权（约 +$4k，建议不卖）'],
-  ['助推器回收','<span class="w">分析中</span>','燃料已付的火箭发射并回收助推器，可能小幅抬高 NEV'],
-  ['评审提交材料','<span class="w">准备中</span>','README、架构说明、60 秒视频脚本；公开仓库和提交由你操作']
+  ['live 执行器','<span class="y">运行中</span>','14:09 放笔，唯一下单方；已执行出租与广告两笔 $0 动作'],
+  ['零风险交易','<span class="y">出租已上线</span>','Fable 决定开启出租；程序授权未开启（源自 SZX 代码）'],
+  ['轨道金属试买','<span class="y">已挂上（停放）</span>','可选剧本：约 $924 买 1 t 测试能否收货、怎么估值；只有 Fable 开启才执行'],
+  ['助推器回收','<span class="y">已评估</span>','期望 −$48k 到 −$91k，不做；着陆程序实验室 49/49 成功，留作技术储备'],
+  ['评审提交材料','<span class="w">等视频</span>','代码已推送到公开仓库（0206ca4）；录好视频后提交']
 ];
 document.getElementById('ready').innerHTML = ready.map(r => `<tr><td>${esc(r[0])}</td><td class="st">${r[1]}</td><td>${esc(r[2])}</td></tr>`).join('');
 }

@@ -1,0 +1,22 @@
+{
+ "id": "probe_metals_v1",
+ "optional": true,
+ "auto": true,
+ "exclusive": false,
+ "max_total_usd": 6000,
+ "max_launches": 0,
+ "fable_summary": "Buys 1 t metals at leo_return (limit $919 = best ask t5028, hub mid $2,362; cost ~$924). Tests if we can take custody with no assembly there and how NEV values orbital stock (0.85x vs 0.08x mid). Order expires after 30 ticks. Downside: ~$1k lost, or nothing if rejected.",
+ "_readme": "research/trade/arbitrage.md candidate A. Step buy: post_market_order 1 t metals at leo_return, limit 919 = best ask on the book at t5028 (ops/live/orderbook_leo_return.json: 50.2 t @919 co-37699, 150 t @920 co-36899, 21 t @990 co-42476); 0.39x hub mid 2,362.5 (catalog t4883), under the 0.6x ceiling. ttl_ticks 30 is the timeout: the server drops the unfilled rest after 30 ticks (escrow release on expiry is assumed, not confirmed by the docs). Fill check (manual, the executor has no fill gate yet): SELECT tick, packet->'data' FROM stream_packets WHERE kind='order_fill' AND packet->'data'->>'buyer_id'='co-38557' AND packet->'data'->>'node_id'='leo_return' AND packet->'data'->>'commodity'='metals' ORDER BY seq DESC LIMIT 5. If no fill and the order still rests, send cancel_market_order {order_id: {{buy.order_id}}}. Then read our leaderboard row (inventory_value / depot_inventory_value) the next tick. NOT included, separate decision: follow-up scale_up step = post_market_order up to 5 t per order at <= 0.6x hub mid, only if the fill landed and the value read is ~0.85x hub mid.",
+ "steps": [
+  {
+   "id": "buy",
+   "actions": [
+    {"kind": "post_market_order", "node_id": "leo_return", "commodity": "metals", "side": "buy", "limit_price": 919, "quantity": 1, "ttl_ticks": 30}
+   ],
+   "quote_usd": 923.6,
+   "capture": {"order_id": "re:(ord-\\d+)"},
+   "timeout_ticks": 30,
+   "note": "1 t probe; limit = best ask t5028 (0.39x hub mid). Refresh the book before loading: ./run.sh python3 ops/free_read.py orderbook leo_return; if no ask <= 0.6x hub mid (1,417.5) the order rests unfilled and expires at ttl 30."
+  }
+ ]
+}

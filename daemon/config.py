@@ -154,6 +154,17 @@ ROUTE["licensing"] = {
     "max_accepts": 20,
 }
 
+# ---- metals probe (ops/playbooks/probe_metals_v1.json; research/trade/arbitrage.md candidate A)
+# Optional playbook: the brain adds these two kinds to the meta['allowed_kinds'] union only when Fable enables it.
+ALLOWED_KINDS["probe"] = ["post_market_order", "cancel_market_order"]
+ROUTE["market_order"] = {
+    "commodities": ("metals", "structural_parts"),
+    "nodes": ("leo_return", "sso_polar"),
+    "max_qty_t": 5.0,                  # per order
+    "max_price_x_hub_mid": 1.0,        # limit_price <= 1.0 x catalog spot_prices_by_hub[node][commodity]
+    "fee_mult": 1.005,                 # 50 bps clearing fee (ACTIONS_REF post_market_order)
+}
+
 
 
 def load_catalog_latest() -> dict | None:

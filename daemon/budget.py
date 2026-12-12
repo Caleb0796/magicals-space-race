@@ -396,8 +396,9 @@ FREE_KINDS = ("register_blueprint", "upload_site_autonomy", "bind_site_autonomy"
               "refuel_assembly", "launch_transit", "scrap_assembly",
               # trade route (research/trade/licensing.md): listings, tariffs and license accepts cost $0
               # (an accepted software_license escrows nothing of ours; send_batch refuses every other term)
-              "publish_service_listing", "cancel_listing", "accept_p2p_contract", "set_earth_pad_tariff")
-COSTED_KINDS = ("spot_trade", "build_assembly", "earth_surface_transfer")
+              "publish_service_listing", "cancel_listing", "accept_p2p_contract", "set_earth_pad_tariff",
+              "cancel_market_order")   # releases escrow; costs $0
+COSTED_KINDS = ("spot_trade", "build_assembly", "earth_surface_transfer", "post_market_order")
 
 
 def _config():
@@ -547,4 +548,18 @@ def quote_action(action: dict, catalog: dict | None = None, conn=None) -> float 
         return quote_build(catalog, action, conn)
     if k == "earth_surface_transfer":
         return quote_surface_transfer(catalog, action)
+    if k == "post_market_order":
+        return quote_market_order(action)
     return None
+
+
+def quote_market_order(action: dict) -> float | None:
+    """post_market_order BUY escrow, conservative: quantity x limit_price x 1.005 (50 bps clearing fee).
+    Sells and bad numbers => None (send_batch refuses sells; a missing quote is never 0)."""
+    if (action or {}).get("side") != "buy":
+        return None
+    q, px = _num(action.get("quantity")), _num(action.get("limit_price"))
+    if q is None or px is None or q <= 0 or px <= 0:
+        return None
+    fee = float((_config().ROUTE.get("market_order") or {}).get("fee_mult") or 1.005)
+    return _ceil_cents(q * px * max(fee, 1.005))

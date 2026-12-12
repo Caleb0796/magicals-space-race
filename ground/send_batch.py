@@ -91,6 +91,10 @@ def lock_key_of(a: dict) -> str:
         return f"p2p:{a.get('contract_id')}"
     if k == "set_earth_pad_tariff":
         return f"tariff:{a.get('spaceport_id')}"
+    if k == "post_market_order":
+        return f"mkt:{a.get('node_id')}:{a.get('commodity')}:{a.get('side')}"
+    if k == "cancel_market_order":
+        return f"mkt_cancel:{a.get('order_id')}"
     return f"{k}:{a.get('name') or a.get('kit_id') or a.get('blueprint_id') or a.get('node_id') or ''}"
 
 
@@ -134,6 +138,9 @@ FIELDS = {
     "cancel_listing": {"listing_id"},
     "accept_p2p_contract": {"contract_id"},
     "set_earth_pad_tariff": {"spaceport_id", "public_access", "launch_fee_usd", "dish_peering_fee_usd"},
+    # metals probe (ops/playbooks/probe_metals_v1.json; research/trade/arbitrage.md candidate A)
+    "post_market_order": {"node_id", "commodity", "side", "limit_price", "quantity", "ttl_ticks"},
+    "cancel_market_order": {"order_id"},
 }
 REQUIRED = {
     "set_peering_policy": ("max_auto_relay_fee", "max_auto_pad_fee"),
@@ -155,6 +162,8 @@ REQUIRED = {
     "cancel_listing": ("listing_id",),
     "accept_p2p_contract": ("contract_id",),
     "set_earth_pad_tariff": ("spaceport_id", "public_access"),
+    "post_market_order": ("node_id", "commodity", "side", "limit_price", "quantity"),
+    "cancel_market_order": ("order_id",),
 }
 PEERING_HARD_MAX = {"max_auto_pad_fee": 5000.0, "max_auto_relay_fee": 100.0}   # never above, whatever ROUTE says
 COMMODITIES = {"regolith", "water_ice", "lox", "lh2", "rp1", "lch4", "xenon", "metals", "silicon", "rare_earths",
@@ -414,6 +423,41 @@ def validate_action(conn, a, catalog=None):
         return _check_cancel_listing(a, cfg)
     if k == "accept_p2p_contract":
         return _check_accept(conn, a, cfg)
+    if k == "post_market_order":
+        return _check_market_order(a, cfg, catalog if catalog is not None else _catalog())
+    if k == "cancel_market_order":
+        return None if _sid(a.get("order_id"), 64) else "cancel_market_order_bad_order_id"
+    return None
+
+
+def _check_market_order(a, cfg, catalog):
+    """post_market_order probe: BUY only, commodity/node in ROUTE['market_order'], 0 < quantity <= max_qty_t,
+    0 < limit_price <= max_price_x_hub_mid x catalog spot_prices_by_hub[node][commodity] (missing mid => refuse)."""
+    r = cfg.ROUTE.get("market_order") or {}
+    com, node = a.get("commodity"), a.get("node_id")
+    if a.get("side") != "buy":
+        return f"market_order_side_must_be_buy:{a.get('side')}"
+    if com not in tuple(r.get("commodities") or ()):
+        return f"market_order_commodity_not_allowed:{com}"
+    if node not in tuple(r.get("nodes") or ()):
+        return f"market_order_node_not_allowed:{node}"
+    q, px = _fnum(a.get("quantity")), _fnum(a.get("limit_price"))
+    if q is None or q <= 0:
+        return "market_order_bad_quantity"
+    if q > float(r.get("max_qty_t") or 0) + 1e-9:
+        return f"market_order_quantity_over_max:{q}>{r.get('max_qty_t')}"
+    if px is None or px <= 0:
+        return "market_order_bad_limit_price"
+    if "ttl_ticks" in a:
+        t = a["ttl_ticks"]
+        if not (isinstance(t, int) and not isinstance(t, bool) and 1 <= t <= 1000):
+            return "market_order_bad_ttl_ticks"
+    mid = _fnum((((catalog or {}).get("spot_prices_by_hub") or {}).get(node) or {}).get(com))
+    if mid is None or mid <= 0:
+        return f"market_order_no_hub_mid:{node}:{com}"
+    cap = mid * float(r.get("max_price_x_hub_mid") or 0)
+    if px > cap + 1e-9:
+        return f"market_order_limit_over_hub_mid:{px}>{round(cap, 2)}"
     return None
 
 
@@ -653,7 +697,7 @@ def _check_surface_transfer(a, cfg, catalog):
 
 def check_quote(conn, a, est_spend_usd, catalog=None):
     """Costed kinds (spot BUY, build_assembly) need a quote (never 0) and est_spend_usd >= it."""
-    if a.get("kind") not in ("spot_trade", "build_assembly", "earth_surface_transfer"):
+    if a.get("kind") not in ("spot_trade", "build_assembly", "earth_surface_transfer", "post_market_order"):
         return None
     if a.get("kind") == "spot_trade" and (_fnum(a.get("delta_tonnes")) or 0) < 0:
         return None
@@ -857,6 +901,12 @@ def match_receipt(action: dict, data: dict):
     if k == "register_blueprint":
         nm = str(action.get("name") or "").lower()
         return bool(nm) and low.startswith("registered") and f"'{nm}'" in low
+    if k == "post_market_order":            # receipt text unseen: True on a clear match, else None (tick window)
+        com = str(action.get("commodity") or "").lower()
+        return True if com and com in low and ("order" in low or "ord-" in low) else None
+    if k == "cancel_market_order":
+        oid = str(action.get("order_id") or "").lower()
+        return True if oid and oid in low else None
     return None
 
 

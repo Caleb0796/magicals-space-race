@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Fable soft-decision layer (owner 2026-12-12 14:09 "a, and complete autonomous").
 
+Owner 14:26 "让fable合理估计风险自行判断": Fable also sets budget_usd, max_launches, enable_playbooks and a
+risk_estimate; code bounds them (daemon/autogate OUTER_FLOOR_USD, launch evidence, optional parking).
 Every 20 ticks: numbers-only snapshot -> claude-fable-5-2 (effort high, JSON-schema output) -> strict validate/clamp
 -> meta 'fable_policy' (read by daemon/autogate.fable_policy on every gate evaluation) + decisions row + narration.
 Never sends actions. Never includes free text written by other teams (no dm bodies, listings, comms, contract terms):
@@ -150,6 +152,20 @@ def exclusive_ids(conn) -> list[str]:
     return ids
 
 
+_SUMMARY_RE = re.compile(r"[^A-Za-z0-9 .,:;()/%$_+\-]")
+
+
+def optional_playbooks(conn) -> list[dict]:
+    """Loaded "optional": true playbooks: id, our own fable_summary (sanitized), quoted spend."""
+    out = []
+    for pid in pbk.playbook_ids(conn, open_only=True):
+        pb = pbk.spec(conn, pid) or {}
+        if pb.get("optional") is True and _name(pid) == pid:
+            out.append({"id": pid, "description": _SUMMARY_RE.sub("", str(pb.get("fable_summary") or ""))[:200],
+                        "quoted_total_usd": _quoted_total(pb)})
+    return out
+
+
 def current_tick(conn, status_path: Path = STATUS) -> int | None:
     t, _ = m1.latest_packet(conn, "telemetry_pulse")
     st = jload(status_path, {}) or {}
@@ -178,13 +194,28 @@ def build_snapshot(conn, tick: int | None = None, *, history_path: Path = RISK_H
             "playbooks": _playbooks(conn, tick, history_path, macro_path),
             "budget": {"floor_usd": _num(row.get("floor_usd")), "cap_usd": caps or [autogate.DEFAULT_MAX_TOTAL_USD],
                        "spendable_above_floor": _num(st.get("spendable_above_floor"))},
-            "allowed_playbook_ids": exclusive_ids(conn)}
+            "allowed_playbook_ids": exclusive_ids(conn),
+            "optional_playbooks": optional_playbooks(conn),
+            "launches": {"earth_launches_all_playbooks": autogate.all_earth_launches(conn),
+                         "second_launch_evidence": autogate.second_launch_evidence(conn, tick) is None},
+            "outer_bounds": {"outer_floor_usd": autogate.OUTER_FLOOR_USD,
+                             "budget_usd_max": autogate.FABLE_BUDGET_BOUNDS[1],
+                             "max_launches_max": autogate.FABLE_LAUNCH_BOUNDS[1]}}
 
 
-def schema(ids: list[str]) -> dict:
+KEYS = ("decision", "playbook_id", "risk_pct", "price_usd", "samples", "enable_tariffs", "budget_usd",
+        "max_launches", "enable_playbooks", "risk_estimate", "reason")
+
+
+def schema(ids: list[str], opt: list[str] | None = None) -> dict:
     return {"type": "object", "additionalProperties": False,
-            "required": ["decision", "playbook_id", "risk_pct", "price_usd", "samples", "enable_tariffs", "reason"],
+            "required": list(KEYS),
             "properties": {
+                "budget_usd": {"type": "number", "description": "0..1000000"},
+                "max_launches": {"type": "integer", "description": "1..2"},
+                "enable_playbooks": {"type": "array",
+                                     "items": ({"type": "string", "enum": opt} if opt else {"type": "string"})},
+                "risk_estimate": {"type": "string", "description": "<= 200 chars"},
                 "decision": {"type": "string", "enum": list(autogate.FABLE_DECISIONS)},
                 "playbook_id": {"anyOf": ([{"type": "string", "enum": ids}] if ids else []) + [{"type": "null"}]},
                 "risk_pct": {"type": "number", "description": "5..25"},
@@ -194,10 +225,20 @@ def schema(ids: list[str]) -> dict:
                 "reason": {"type": "string", "description": "<= 400 chars"}}}
 
 
-def validate(out, ids: list[str]) -> dict | None:
-    """Strict: exact keys and types, arm needs an allowed id; numbers clamped. None => hold."""
-    keys = {"decision", "playbook_id", "risk_pct", "price_usd", "samples", "enable_tariffs", "reason"}
-    if not isinstance(out, dict) or set(out) != keys:
+def validate(out, ids: list[str], opt: list[str] | None = None) -> dict | None:
+    """Strict: exact keys and types, arm needs an allowed id, enable_playbooks only loaded optional ids; numbers
+    clamped. None => hold."""
+    if not isinstance(out, dict) or set(out) != set(KEYS):
+        return None
+    ep = out["enable_playbooks"]
+    if not isinstance(ep, list) or not isinstance(out["risk_estimate"], str):
+        return None
+    ep = [x for x in ep if isinstance(x, str) and x in (opt or [])]      # unknown ids dropped (never enabled)
+    ml = out["max_launches"]
+    if isinstance(ml, bool) or not isinstance(ml, (int, float)) or (isinstance(ml, float) and ml % 1):
+        return None
+    bu = autogate._clamp(out["budget_usd"], *autogate.FABLE_BUDGET_BOUNDS)
+    if bu is None:
         return None
     if out["decision"] not in autogate.FABLE_DECISIONS or not isinstance(out["enable_tariffs"], bool) \
             or not isinstance(out["reason"], str):
@@ -214,16 +255,20 @@ def validate(out, ids: list[str]) -> dict | None:
     if r is None or p is None or s is None or (isinstance(out["samples"], float) and out["samples"] % 1):
         return None
     return {"decision": out["decision"], "playbook_id": pb if out["decision"] == "arm" else None, "risk_pct": r,
-            "price_usd": p, "samples": s, "enable_tariffs": out["enable_tariffs"],
+            "price_usd": p, "samples": s, "enable_tariffs": out["enable_tariffs"], "budget_usd": bu,
+            "max_launches": autogate._clamp(ml, *autogate.FABLE_LAUNCH_BOUNDS, cast=int),
+            "enable_playbooks": sorted(set(ep)),
+            "risk_estimate": out["risk_estimate"].replace("\n", " ")[:autogate.FABLE_RISK_EST_MAX],
             "reason": out["reason"].replace("\n", " ")[:400]}
 
 
 def hold(reason: str) -> dict:
     return {"decision": "hold", "playbook_id": None, "risk_pct": None, "price_usd": None, "samples": None,
-            "enable_tariffs": None, "reason": reason[:400], "fallback": True}
+            "enable_tariffs": None, "budget_usd": None, "max_launches": None, "enable_playbooks": [],
+            "risk_estimate": None, "reason": reason[:400], "fallback": True}
 
 
-def call_fable(system: str, user: str, ids: list[str], client=None):
+def call_fable(system: str, user: str, ids: list[str], client=None, opt: list[str] | None = None):
     """(raw dict | None, model, why). client is injectable for tests."""
     if client is None:
         key = env.get("ANTHROPIC_API_KEY")
@@ -234,7 +279,7 @@ def call_fable(system: str, user: str, ids: list[str], client=None):
     try:
         r = client.beta.messages.create(
             model=MODEL, max_tokens=16000, system=system,
-            output_config={"effort": "high", "format": {"type": "json_schema", "schema": schema(ids)}},
+            output_config={"effort": "high", "format": {"type": "json_schema", "schema": schema(ids, opt)}},
             betas=["server-side-fallback-2026-07-01"], fallbacks="default",
             messages=[{"role": "user", "content": user}])
     except Exception as e:  # noqa: BLE001  never print secrets
@@ -258,14 +303,16 @@ def prompts(snap: dict) -> tuple[str, str]:
 def decide(conn, tick: int | None = None, *, client=None, **paths) -> tuple[dict, dict]:
     snap = build_snapshot(conn, tick, **paths)
     ids = snap["allowed_playbook_ids"]
+    opt = [o["id"] for o in snap["optional_playbooks"]]
     system, user = prompts(snap)
-    raw, model, why = call_fable(system, user, ids, client)
-    pol = validate(raw, ids) if raw is not None else None
+    raw, model, why = call_fable(system, user, ids, client, opt)
+    pol = validate(raw, ids, opt) if raw is not None else None
     if pol is None:
         pol = hold(f"fallback hold: {why if raw is None else 'invalid output'}")
     t = snap["tick"]
     pol.update(tick=t, ts=datetime.now().astimezone().isoformat(timespec="seconds"), model=model,
-               valid_until_tick=(t + VALID_TICKS) if isinstance(t, int) else None)
+               valid_until_tick=(t + VALID_TICKS) if isinstance(t, int) else None,
+               cash_at_policy=snap["us"]["cash"])          # code-side cash for the overlay floor (not from Fable)
     return pol, snap
 
 
@@ -282,8 +329,11 @@ def write(conn, pol: dict) -> None:
                  (f"fable:policy:{pol['tick']}:{pol['ts']}", pol["decision"], pol["reason"], pol["tick"], Jsonb(pol)))
     gates = (f" risk<={pol['risk_pct']:.0f}%x{pol['samples']} price>=${pol['price_usd']:.0f}"
              if pol.get("risk_pct") is not None else "")
+    knobs = (f" budget=${pol['budget_usd']:.0f} launches={pol['max_launches']}"
+             f" enable={','.join(pol.get('enable_playbooks') or []) or '-'}" if pol.get("budget_usd") is not None else "")
     line = (f"{datetime.now().strftime('%H:%M:%S')} t{pol['tick']} Fable decides {pol['decision']}"
-            f"{' ' + pol['playbook_id'] if pol.get('playbook_id') else ''}{gates}: {pol['reason'][:180]}")
+            f"{' ' + pol['playbook_id'] if pol.get('playbook_id') else ''}{gates}{knobs}: {pol['reason'][:180]}"
+            f" | risk: {(pol.get('risk_estimate') or '-')[:200]}")
     with open(NARRATION, "a") as f:
         f.write(line + "\n")
 

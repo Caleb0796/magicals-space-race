@@ -374,6 +374,7 @@ def main() -> None:
         db.c.rollback()
 
         trade_checks(db, send, ok, bad)
+        probe_checks(db, send, ok, bad)
 
         db.budget()
         check("budget.reserve refuses a None quote", budget.reserve(db.c, "q-none", None, "action", tick=1000) == "no_quote")
@@ -563,6 +564,80 @@ def trade_checks(db, send, ok, bad) -> None:
             "accept_stopped_we_have_a_defaulted_contract")
     finally:
         lic.update(saved)
+
+
+
+def probe_checks(db, send, ok, bad) -> None:
+    """Metals probe (ops/playbooks/probe_metals_v1.json): post_market_order / cancel_market_order validation,
+    allow-list gating and budget.quote_action. Catalog hub mids are patched in (no dependence on live drift)."""
+    cat = {"tick": 1, "spot_prices_by_hub": {"leo_return": {"metals": 2362.5, "structural_parts": 5670.0},
+                                             "sso_polar": {"metals": 2345.0}}}
+    buy = {"kind": "post_market_order", "node_id": "leo_return", "commodity": "metals", "side": "buy",
+           "limit_price": 990.0, "quantity": 1.0, "ttl_ticks": 30}
+    cxl = {"kind": "cancel_market_order", "order_id": "ord-43133"}
+    v = lambda a: sb.validate_action(db.c, a, cat)          # noqa: E731
+    check("probe buy 1 t metals @990 leo_return valid", v(buy) is None, v(buy))
+    check("probe buy without ttl_ticks valid", v({k: x for k, x in buy.items() if k != "ttl_ticks"}) is None)
+    check("probe structural_parts at sso_polar refused without hub mid",
+          str(v(dict(buy, node_id="sso_polar", commodity="structural_parts"))).startswith("market_order_no_hub_mid"))
+    check("probe limit == 1.0x hub mid ok", v(dict(buy, limit_price=2362.5)) is None)
+    for name, a, why in (
+            ("sell side", dict(buy, side="sell"), "market_order_side_must_be_buy"),
+            ("commodity lox", dict(buy, commodity="lox"), "market_order_commodity_not_allowed"),
+            ("node earth_esrange", dict(buy, node_id="earth_esrange"), "market_order_node_not_allowed"),
+            ("quantity 5.01 t", dict(buy, quantity=5.01), "market_order_quantity_over_max"),
+            ("quantity 0", dict(buy, quantity=0), "market_order_bad_quantity"),
+            ("limit above hub mid", dict(buy, limit_price=2362.6), "market_order_limit_over_hub_mid"),
+            ("limit bool", dict(buy, limit_price=True), "market_order_bad_limit_price"),
+            ("ttl 0", dict(buy, ttl_ticks=0), "market_order_bad_ttl_ticks"),
+            ("ttl 1001", dict(buy, ttl_ticks=1001), "market_order_bad_ttl_ticks"),
+            ("unknown field", dict(buy, price=990.0), "unknown_fields:post_market_order"),
+            ("missing quantity", {k: x for k, x in buy.items() if k != "quantity"}, "missing_fields:post_market_order"),
+            ("cancel empty order_id", dict(cxl, order_id=""), "cancel_market_order_bad_order_id"),
+            ("cancel unknown field", dict(cxl, node_id="leo_return"), "unknown_fields:cancel_market_order")):
+        check(f"probe refuse {name}", str(v(a)).startswith(why), v(a))
+    check("probe no catalog => refused", str(sb.validate_action(db.c, buy, {})).startswith("market_order_no_hub_mid"))
+    check("cancel_market_order valid", v(cxl) is None, v(cxl))
+    # budget: quantity x limit x 1.005; cancel is free; sells/bad numbers unquoted (never 0)
+    check("quote post_market_order 1 t @990 = 994.95", budget.quote_action(buy) == 994.95, budget.quote_action(buy))
+    check("quote 5 t @1,100 = 5,527.50", budget.quote_action(dict(buy, quantity=5, limit_price=1100)) == 5527.5)
+    check("quote sell = None", budget.quote_action(dict(buy, side="sell")) is None)
+    check("quote cancel_market_order = 0", budget.quote_action(cxl) == 0.0)
+    check("post_market_order is costed", "post_market_order" in budget.COSTED_KINDS)
+    check("probe kinds listed", config.ALLOWED_KINDS["probe"] == ["post_market_order", "cancel_market_order"])
+    check("DEFAULT_ALLOWED not widened",
+          not {"post_market_order", "cancel_market_order"} & sb.DEFAULT_ALLOWED)
+    check("lock keys", sb.lock_key_of(buy) == "mkt:leo_return:metals:buy"
+          and sb.lock_key_of(cxl) == "mkt_cancel:ord-43133")
+    # sender: refused unless meta allowed_kinds lists the kinds
+    import unittest.mock as um
+    with um.patch.object(sb, "_catalog", lambda: cat):
+        bad("post_market_order not in allowed_kinds", buy, "kind_not_allowed:post_market_order", est=995.0)
+        bad("cancel_market_order not in allowed_kinds", cxl, "kind_not_allowed:cancel_market_order")
+        db.c.execute("UPDATE meta SET value = %s WHERE key = 'allowed_kinds'",
+                     (Jsonb({"kinds": sorted(set(config.ALLOWED_KINDS["zero_g_route"] + config.ALLOWED_KINDS["probe"]))}),))
+        db.c.commit()
+        bad("post_market_order est below quote", buy, "est_spend_below_quote", est=900.0)
+        bad("post_market_order sell even when allowed", dict(buy, side="sell"), "market_order_side_must_be_buy",
+            est=995.0)
+        db.budget()
+        ok("post_market_order 1 t metals @990", buy, est=995.0)
+        ok("cancel_market_order", cxl)
+    # receipt matcher (text unseen: loose)
+    check("match post receipt", sb.match_receipt(buy, {"ok": True, "summary": "posted buy order ord-5 1t metals"}))
+    check("match cancel receipt", sb.match_receipt(cxl, {"ok": True, "summary": "cancelled order ord-43133"}))
+    check("unknown receipt text => None (never False)",
+          sb.match_receipt(buy, {"ok": False, "summary": "custody required at node"}) is None
+          and sb.match_receipt(cxl, {"ok": True, "summary": "cancelled listing lst-1"}) is None)
+    # playbook file
+    pb = json.loads((REPO / "ops" / "playbooks" / "probe_metals_v1.json").read_text())
+    act = pb["steps"][0]["actions"][0]
+    check("probe playbook: optional, auto, not exclusive, cap 6000, summary <= 300",
+          pb["optional"] is True and pb["auto"] is True and not pb.get("exclusive") and pb["max_total_usd"] == 6000
+          and 0 < len(pb["fable_summary"]) <= 300, len(pb["fable_summary"]))
+    check("probe playbook: only post_market_order steps, buy valid vs catalog",
+          [a["kind"] for s in pb["steps"] for a in s["actions"]] == ["post_market_order"] and v(act) is None, v(act))
+    check("probe playbook: quote_usd >= budget quote", pb["steps"][0]["quote_usd"] >= budget.quote_action(act))
 
 
 if __name__ == "__main__":

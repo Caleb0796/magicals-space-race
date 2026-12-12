@@ -30,6 +30,10 @@ Hands-off fields (owner 2026-12-12 13:48; checks live in daemon/autogate.py, all
     launch_transit sends of this playbook, every state but REJECTED, failed attempts included).
   gates: "not_after_tick" (past it => FAILED), "max_risk_pct_sustained": {node, pct, samples=20}
     (logs/risk_history.jsonl), "min_macro_price": {sector, usd} (ops/live/macro.json < 150 s old).
+  fable knobs (owner 14:26, valid non-hold policy): budget_usd replaces exclusive playbooks' max_total_usd and sets
+    an overlay floor max(cash_at_policy - budget_usd, OUTER_FLOOR_USD 3M) on top of meta floor_usd (any valid
+    policy: floor >= 3M); max_launches is global across playbooks, 2 only with autogate.second_launch_evidence;
+    "optional": true playbooks are parked (all steps) unless listed in enable_playbooks.
   fable overlay (meta 'fable_policy', swarm/decider.py; autogate.fable_policy): while tick <= valid_until_tick,
     "pause" holds every costed step and Earth launch (wait), "arm" lets only its exclusive playbook pass them,
     "arm"/"set_gates" replace the pct/samples/usd of the two soft gates above (clamped 5..25 %, 10..30, $200..450).
@@ -219,6 +223,12 @@ def normalize(pb: dict, pb_id: str | None = None, skip: set | None = None) -> di
         if not isinstance(pb["exclusive"], bool):
             raise ValueError("exclusive must be a bool")
         out["exclusive"] = pb["exclusive"]
+    if pb.get("optional") is not None:            # owner 14:26: runs only while Fable's policy enables it
+        if not isinstance(pb["optional"], bool):
+            raise ValueError("optional must be a bool")
+        out["optional"] = pb["optional"]
+    if pb.get("fable_summary") is not None:       # written by us; shown to Fable (sanitized in swarm/decider.py)
+        out["fable_summary"] = str(pb["fable_summary"])[:200]
     return out
 
 
@@ -445,6 +455,11 @@ def gate_block(conn, pb_id: str, step: dict, tick: int | None, quote: float | No
     """None = every gate passed for this action (or stand: action None). Fail closed."""
     g, sid = step.get("gates") or {}, step["id"]
     cfg = autogate.settings(pb)
+    pol = autogate.fable_policy(conn, tick)       # Fable overlay: soft knobs + owner-14:26 budget/launches/optional
+    why = autogate.optional_block(pol, pb_id, pb)
+    if why:
+        return Proposal("wait", why, sid)
+    cfg["cap"] = autogate.fable_cap(pol, pb, cfg["cap"])
     nb = g.get("not_before_tick")
     if nb is not None and (tick is None or tick < int(nb)):
         return Proposal("wait", f"gate not_before_tick {nb} (now {tick})", sid)
@@ -465,7 +480,8 @@ def gate_block(conn, pb_id: str, step: dict, tick: int | None, quote: float | No
     if mq is not None and (quote is None or quote > float(mq)):
         return Proposal("problem", f"gate max_quote_usd {mq}: quote {quote}", sid)
     if quote is None or quote > 0:
-        why = autogate.floor_block(conn, quote or 0.0) if quote is not None else "cash floor: no quote"
+        why = (autogate.floor_block(conn, quote or 0.0, autogate.fable_floor(pol)) if quote is not None
+               else "cash floor: no quote")
         if why:
             return Proposal("blocked", why, sid)
         if (pb or {}).get("exclusive"):
@@ -475,15 +491,23 @@ def gate_block(conn, pb_id: str, step: dict, tick: int | None, quote: float | No
             why = autogate.route_block(conn, pb_id, peers)
             if why:
                 return Proposal("blocked", why, sid)
-    pol = autogate.fable_policy(conn, tick)       # Fable soft overlay (hard rails above/below never read it)
     if pol and (quote is None or quote > 0 or autogate.is_earth_launch(action)):
         why = autogate.fable_block(pol, pb_id, pb)
         if why:
             return Proposal("wait", why, sid)
-    if cfg["max_launches"] is not None and autogate.is_earth_launch(action):
-        n = autogate.earth_launches(conn, pb_id, exclude=(resv_key or "")[3:] if resv_key else None)
-        if n >= cfg["max_launches"]:
-            return Proposal("blocked", f"max_launches {cfg['max_launches']}: {n} Earth launch(es) already sent", sid)
+    if autogate.is_earth_launch(action):
+        ex = (resv_key or "")[3:] if resv_key else None
+        lim, lwhy = autogate.fable_launch_limit(conn, pol, tick)
+        if lim is not None:                        # policy valid: global count across ALL playbooks, 1 or 2
+            n = autogate.all_earth_launches(conn, exclude=ex)
+            if n >= lim:
+                return Proposal("blocked", f"max_launches {lim} (all playbooks; {lwhy}): {n} Earth launch(es) "
+                                "already sent", sid)
+        elif cfg["max_launches"] is not None:
+            n = autogate.earth_launches(conn, pb_id, exclude=ex)
+            if n >= cfg["max_launches"]:
+                return Proposal("blocked", f"max_launches {cfg['max_launches']}: {n} Earth launch(es) already sent",
+                                sid)
     req = f"pb:{pb_id}:{sid}"
     acts = step.get("actions") or []
     human_why = None

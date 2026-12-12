@@ -192,8 +192,9 @@ def pulse_cash(conn) -> tuple[int | None, float | None]:
         return t, None
 
 
-def floor_block(conn, quote: float) -> str | None:
-    """None if newest pulse cash - quote >= meta budget floor_usd, else the reason (fail closed)."""
+def floor_block(conn, quote: float, min_floor: float | None = None) -> str | None:
+    """None if newest pulse cash - quote >= max(meta budget floor_usd, min_floor), else the reason (fail closed).
+    min_floor is the Fable overlay floor (fable_floor); it can only raise the meta floor, never lower it."""
     t, cash = pulse_cash(conn)
     if cash is None:
         return "cash floor: no telemetry_pulse cash"
@@ -201,8 +202,9 @@ def floor_block(conn, quote: float) -> str | None:
     fl = (row or {}).get("floor_usd")
     if fl is None:
         return "cash floor: no meta budget floor_usd"
-    if cash - float(quote) < float(fl):
-        return f"cash floor: pulse cash {cash:.0f} (tick {t}) - quote {float(quote):.0f} < floor_usd {float(fl):.0f}"
+    fl = max(float(fl), float(min_floor)) if min_floor is not None else float(fl)
+    if cash - float(quote) < fl:
+        return f"cash floor: pulse cash {cash:.0f} (tick {t}) - quote {float(quote):.0f} < floor_usd {fl:.0f}"
     return None
 
 
@@ -285,6 +287,50 @@ def route_block(conn, pb_id: str, peers: list[str] | None = None) -> str | None:
     return None
 
 
+def all_earth_launches(conn, exclude: str | None = None) -> int:
+    """Earth launches sent by ANY playbook (same scrub-safe counting as earth_launches)."""
+    ids = {r[0] for r in conn.execute("SELECT DISTINCT task_id FROM action_batches WHERE task_id IS NOT NULL")
+           .fetchall()} & set(playbook_ids(conn))
+    return sum(earth_launches(conn, p, exclude) for p in sorted(ids))
+
+
+DEPLOY_RE = re.compile(r"^deployed kit (?P<kit>\S+) as '(?P<label>[^']*)' \((?P<asm>[A-Za-z0-9_-]+)\)")
+SECOND_LAUNCH_MIN_HEALTH = 0.5
+SECOND_LAUNCH_MIN_TICKS = 100
+
+
+def second_launch_evidence(conn, tick: int | None) -> str | None:
+    """None when code evidence allows a 2nd Earth launch: in the newest telemetry_pulse an own assembly sits at an
+    orbital node (not earth_*, not in transit) with health >= 0.5, and its ok 'deployed kit ... (asm)' receipt is
+    >= 100 ticks old. Else the reason (fail closed)."""
+    if tick is None:
+        return "launch evidence: tick unknown"
+    try:
+        _, p = m1.latest_packet(conn, "telemetry_pulse")
+        rows = conn.execute("""SELECT tick, packet->'data'->>'summary' FROM stream_packets
+                                WHERE kind = 'action_receipt' AND packet->'data'->>'ok' = 'true'""").fetchall()
+    except Exception:  # noqa: BLE001
+        return "launch evidence: read failed"
+    deployed: dict = {}
+    for t, summ in rows:
+        m = DEPLOY_RE.match(str(summ or ""))
+        if m and isinstance(t, int):
+            deployed[m["asm"]] = min(t, deployed.get(m["asm"], t))
+    for a in ((p or {}).get("assemblies") or []):
+        if not isinstance(a, dict):
+            continue
+        node, aid = str(a.get("node_id") or ""), a.get("assembly_id")
+        try:
+            h = float(a.get("health"))
+        except (TypeError, ValueError):
+            continue
+        if node and not node.startswith("earth") and not a.get("in_transit") and h >= SECOND_LAUNCH_MIN_HEALTH \
+                and aid in deployed and int(tick) - deployed[aid] >= SECOND_LAUNCH_MIN_TICKS:
+            return None
+    return (f"launch evidence: no own orbital assembly with health >= {SECOND_LAUNCH_MIN_HEALTH} and "
+            f">= {SECOND_LAUNCH_MIN_TICKS} ticks since its deploy receipt")
+
+
 def human_approved(conn, req_id: str) -> bool:
     """An answered approve for req_id written by a person (not by this module's auto approvals)."""
     rows = conn.execute("""SELECT answer FROM human_requests WHERE kind = 'approval' AND body->>'req_id' = %s
@@ -307,6 +353,15 @@ FABLE_DECISIONS = ("hold", "arm", "pause", "resume", "set_gates")
 FABLE_SOFT_DECISIONS = ("arm", "set_gates")      # only these carry gate numbers (a hold never relaxes anything)
 FABLE_BOUNDS = {"risk_pct": (5.0, 25.0), "samples": (10, 30), "price_usd": (200.0, 450.0)}
 FABLE_MAX_VALID_TICKS = 60
+# Owner 2026-12-12 14:26 "让fable合理估计风险自行判断": Fable also sets budget_usd (replaces each exclusive playbook's
+# max_total_usd), max_launches (global, 1..2; 2 only with code evidence) and enable_playbooks (optional playbooks).
+# Outer bounds below are code constants Fable cannot change. Knobs apply while the policy is valid and its decision
+# is not 'hold' (a hold, incl. the decider's fallback, means playbook defaults).
+OUTER_FLOOR_USD = 3_000_000.0          # cash after any costed step under a Fable policy stays >= this
+FABLE_BUDGET_BOUNDS = (0.0, 1_000_000.0)
+FABLE_LAUNCH_BOUNDS = (1, 2)
+FABLE_RISK_EST_MAX = 200
+_PB_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{1,64}$")
 
 
 def _clamp(v, lo, hi, cast=float):
@@ -346,7 +401,77 @@ def validate_policy(raw) -> dict | None:
         if r is None or s is None or p is None:
             return None
         out.update(risk_pct=r, samples=s, price_usd=p)
+    # ---- owner 14:26 knobs (absent => default; present but malformed => whole policy invalid, fail closed)
+    out.update(budget_usd=None, cash_at_policy=None, max_launches=None, enable_playbooks=[], risk_estimate=None)
+    if raw.get("budget_usd") is not None:
+        b = _clamp(raw.get("budget_usd"), *FABLE_BUDGET_BOUNDS)
+        c = _clamp(raw.get("cash_at_policy"), 0.0, 1e12)
+        if b is None:
+            return None
+        if c is not None and c > 0:                    # no trusted cash at policy time => budget ignored (defaults)
+            out.update(budget_usd=b, cash_at_policy=c)
+    if raw.get("max_launches") is not None:
+        ml = raw.get("max_launches")
+        if isinstance(ml, float) and ml % 1:
+            return None
+        ml = _clamp(ml, *FABLE_LAUNCH_BOUNDS, cast=int)
+        if ml is None:
+            return None
+        out["max_launches"] = ml
+    ep = raw.get("enable_playbooks")
+    if ep is not None:
+        if not isinstance(ep, list) or not all(isinstance(x, str) and _PB_ID_RE.match(x) for x in ep):
+            return None
+        out["enable_playbooks"] = sorted(set(ep))
+    re_ = raw.get("risk_estimate")
+    if isinstance(re_, str):
+        out["risk_estimate"] = re_.replace("\n", " ")[:FABLE_RISK_EST_MAX]
     return out
+
+
+def _knobs(pol: dict | None) -> dict | None:
+    return pol if pol and pol["decision"] != "hold" else None
+
+
+def fable_cap(pol: dict | None, pb: dict | None, default_cap: float | None) -> float | None:
+    """Exclusive playbook's max_total_usd under the policy: budget_usd replaces it; else the playbook's own."""
+    k = _knobs(pol)
+    if k and k.get("budget_usd") is not None and (pb or {}).get("exclusive"):
+        return float(k["budget_usd"])
+    return default_cap
+
+
+def fable_floor(pol: dict | None) -> float | None:
+    """Overlay cash floor: None without a valid policy; else max(cash_at_policy - budget_usd, OUTER_FLOOR_USD)
+    (just OUTER_FLOOR_USD when no budget). Applied on top of meta budget floor_usd, never written to it."""
+    if not pol:
+        return None
+    k = _knobs(pol)
+    if k and k.get("budget_usd") is not None and k.get("cash_at_policy") is not None:
+        return max(float(k["cash_at_policy"]) - float(k["budget_usd"]), OUTER_FLOOR_USD)
+    return OUTER_FLOOR_USD
+
+
+def fable_launch_limit(conn, pol: dict | None, tick: int | None) -> tuple[int | None, str]:
+    """(global Earth-launch limit across all playbooks, why). None without a valid policy (playbook max_launches
+    apply). 2 only if Fable set 2 AND second_launch_evidence holds; otherwise 1."""
+    if not pol:
+        return None, "no policy"
+    k = _knobs(pol)
+    if k and k.get("max_launches") == 2:
+        why = second_launch_evidence(conn, tick)
+        return (2, "fable 2 + evidence") if why is None else (1, f"fable asked 2; {why}")
+    return 1, "fable 1" if k else "hold => 1"
+
+
+def optional_block(pol: dict | None, pb_id: str, pb: dict | None) -> str | None:
+    """An "optional": true playbook runs (free or costed) only while a valid, non-hold policy enables it."""
+    if not (pb or {}).get("optional"):
+        return None
+    k = _knobs(pol)
+    if k and pb_id in (k.get("enable_playbooks") or []):
+        return None
+    return f"optional playbook {pb_id} parked (not in a valid fable enable_playbooks)"
 
 
 def fable_policy(conn, tick: int | None) -> dict | None:
@@ -370,6 +495,8 @@ def fable_block(pol: dict | None, pb_id: str, pb: dict | None) -> str | None:
     if pol["decision"] == "pause":
         return f"fable pause (policy tick {pol['tick']}, valid to {pol['valid_until_tick']})"
     if pol["decision"] == "arm":
+        if (pb or {}).get("optional") and pb_id in (pol.get("enable_playbooks") or []):
+            return None                          # an optional playbook Fable enabled runs beside the armed route
         if pol["playbook_id"] != pb_id:
             return f"fable armed playbook {pol['playbook_id']}; {pb_id} parked"
         if not (pb or {}).get("exclusive"):
