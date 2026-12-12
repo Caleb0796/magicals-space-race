@@ -39,6 +39,22 @@ def clear_pol(c):
     c.execute("DELETE FROM meta WHERE key = 'fable_policy'")
 
 
+def set_ep(c, **kw):
+    v = dict({"active": True, "reason": "kessler cascade", "key": "bs-1", "since_tick": 990, "until_tick": 1030,
+              "by": "sentinel"}, **kw)
+    c.execute("""INSERT INTO meta (key, value) VALUES ('emergency_pause', %s)
+                 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value""", (Jsonb(v),))
+
+
+def raw_ep(c, text: str):
+    c.execute("""INSERT INTO meta (key, value) VALUES ('emergency_pause', to_jsonb(%s::text))
+                 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value""", (text,))
+
+
+def clear_ep(c):
+    c.execute("DELETE FROM meta WHERE key = 'emergency_pause'")
+
+
 def run(tmp: Path):
     db = TestDB("fbp", writer="daemon")
     try:
@@ -121,6 +137,75 @@ def run(tmp: Path):
         check("pause: wait opens no human_requests row",
               c.execute("SELECT count(*) FROM human_requests").fetchone()[0] == 0)
 
+        # ---- EMERGENCY PAUSE (sentinel hard rail): no Fable policy can lift it; free steps run
+        for pol_kw in ({"decision": "set_gates", "max_launches": 2, "budget_usd": 900_000,
+                        "cash_at_policy": 4_000_000}, None):
+            clear_pol(c) if pol_kw is None else set_pol(c, **pol_kw)
+            set_ep(c)
+            p1, p2, p3 = nxt("c1"), nxt("l1"), nxt("sr")
+            tag = "no policy" if pol_kw is None else "set_gates policy"
+            check(f"emergency ({tag}): costed step waits with reason",
+                  p1.kind == "wait" and "EMERGENCY PAUSE" in p1.why and "kessler cascade" in p1.why, p1.why)
+            check(f"emergency ({tag}): Earth launch waits", p2.kind == "wait" and "EMERGENCY" in p2.why, p2.why)
+            check(f"emergency ({tag}): free step still runs", p3.kind == "action", p3.why)
+        check("emergency: status shows the pause reason",
+              all("EMERGENCY PAUSE" in (r.get("emergency_pause") or "") for r in pbk.status(c, 1001)))
+        set_ep(c, until_tick=1000)
+        check("emergency expired (tick 1001 > until 1000): ignored", nxt("c1").kind == "action", nxt("c1").why)
+        set_ep(c, until_tick=1001)
+        check("emergency until_tick == tick: still paused", nxt("c1").kind == "wait")
+        set_ep(c, active=False)
+        check("emergency inactive: ignored", nxt("c1").kind == "action" and nxt("l1").kind == "action")
+        set_ep(c, active="true")
+        check("emergency active 'true' (not literal true): ignored", nxt("c1").kind == "action")
+        set_ep(c, until_tick="soon")
+        check("emergency unreadable until_tick: paused (fail closed)", "EMERGENCY" in nxt("c1").why)
+        set_ep(c, until_tick=None)
+        check("emergency no until_tick: paused", "EMERGENCY" in nxt("l1").why)
+        check("emergency unknown tick: paused", autogate.emergency_pause(c, None) is not None)
+        raw_ep(c, '{"active": true, "reason": broken')
+        check("emergency unparseable with active true: paused", "EMERGENCY" in nxt("c1").why, nxt("c1").why)
+        raw_ep(c, '{"active": false, broken')
+        check("emergency unparseable without active true: ignored", nxt("c1").kind == "action")
+        raw_ep(c, '{"active": true, "until_tick": 1000}')
+        check("emergency JSON-in-string parsed: expired ignored", nxt("c1").kind == "action")
+        set_ep(c, reason=INJ + " <script>$$$")
+        check("emergency reason sanitized", "<" not in nxt("c1").why and "$" not in nxt("c1").why)
+        clear_ep(c)
+        check("emergency cleared: costed step proposes", nxt("c1").kind == "action")
+
+        # ---- node-scoped emergency pause (owner 14:44): only playbooks targeting a paused node wait
+        clear_pol(c)
+        pbk.create(c, {"id": "ln", "auto": True, "max_launches": 1, "steps": [{"id": "fly", "actions": [
+            dict(LAUNCH, assembly_id="asm-l3", destination_node="leo_freeflyer")]}]})
+        pbk.create(c, {"id": "ts", "auto": True, "target_node": "sso_polar",
+                       "steps": [{"id": "buy", "actions": [BUY], "quote_usd": 1000}]})
+        set_ep(c, scope="nodes", nodes=["leo_freeflyer"])
+        p = nxt("ln")
+        check("nodes pause: launch to paused node waits", p.kind == "wait" and "target leo_freeflyer paused" in p.why,
+              p.why)
+        check("nodes pause: costed playbook without launch proceeds", nxt("c1").kind == "action", nxt("c1").why)
+        check("nodes pause: target_node sso_polar proceeds", nxt("ts").kind == "action", nxt("ts").why)
+        check("nodes pause: launch with unknown destination waits (fail closed)", "unknown" in nxt("l1").why,
+              nxt("l1").why)
+        set_ep(c, scope="nodes", nodes=["sso_polar"])
+        check("nodes pause sso_polar: spec target_node overrides => ts waits", "target sso_polar" in nxt("ts").why)
+        check("nodes pause sso_polar: ln (leo) proceeds", nxt("ln").kind == "action", nxt("ln").why)
+        st = {r["id"]: r["emergency_pause"] for r in pbk.status(c, 1001)}
+        check("nodes pause: status per playbook", st["ts"] and "EMERGENCY" in st["ts"] and st["c1"] is None, st)
+        for bad in ({"nodes": []}, {"nodes": "sso_polar"}, {"nodes": [3]}, {"scope": "weird", "nodes": ["x"]},
+                    {"scope": None}):
+            set_ep(c, **dict({"scope": "nodes"}, **bad))
+            check(f"malformed scope {bad} => global", "EMERGENCY" in nxt("c1").why and "global" in nxt("c1").why)
+        try:
+            pbk.create(c, {"id": "badtn", "target_node": "a b", "steps": [{"id": "x", "actions": [FREE]}]})
+            check("bad target_node rejected", False)
+        except ValueError:
+            check("bad target_node rejected", True)
+        clear_ep(c)
+        set_pol(c, decision="pause")
+        set_pol(c, decision="pause")
+
         # ---- arm parks the other playbooks
         pbk.create(c, {"id": "eA", "auto": True, "exclusive": True,
                        "steps": [{"id": "buy", "actions": [BUY], "quote_usd": 1000}]})
@@ -128,6 +213,9 @@ def run(tmp: Path):
                        "steps": [{"id": "buy", "actions": [BUY], "quote_usd": 1000}]})
         set_pol(c, decision="arm", playbook_id="eA")
         check("arm eA: eA proposes action", nxt("eA").kind == "action", nxt("eA").why)
+        set_ep(c)
+        check("emergency: arm cannot lift it", nxt("eA").kind == "wait" and "EMERGENCY" in nxt("eA").why)
+        clear_ep(c)
         check("arm eA: eB parked", nxt("eB").kind == "wait" and "parked" in nxt("eB").why, nxt("eB").why)
         check("arm eA: non-exclusive c1 parked", "parked" in nxt("c1").why)
         check("arm eA: free step of another playbook still runs", nxt("sr").kind == "action")
@@ -275,6 +363,30 @@ def run(tmp: Path):
         check("snapshot: launches + outer bounds", snap["launches"]["earth_launches_all_playbooks"] == 1
               and snap["launches"]["second_launch_evidence"] is True
               and snap["outer_bounds"]["outer_floor_usd"] == 3_000_000.0)
+        check("snapshot: no candidates_latest tolerated", snap["candidates"] is None)
+        LONG = "tenerife_leo_return_beam_v1"
+        pbk.create(c, {"id": LONG, "auto": True, "exclusive": True, "target_node": "leo_freeflyer",
+                       "steps": [{"id": "go", "actions": [dict(FREE, assembly_id="asm-7")], "quote_usd": 0}]})
+        cand = {"tick": 990, "ts": "t", "gap_to_rank6_usd": 1.5e6, "best_id": LONG,
+                "candidates": [{"id": LONG, "node": "leo_freeflyer", "timing": "t+40 " + INJ, "exp_dnev": 2e5,
+                                "p_reach_rank6": 0.31, "cost": 3e5, "survival_prob_used": 0.9,
+                                "rejected_reason": None},
+                               {"id": "eB", "node": "sso_polar", "timing": 120, "exp_dnev": -1e4,
+                                "p_reach_rank6": 0.01, "cost": 2e5, "survival_prob_used": 0.7,
+                                "rejected_reason": "risk 18 pct gt 10 <b>"}]}
+        c.execute("INSERT INTO meta (key, value) VALUES ('candidates_latest', %s)", (Jsonb(cand),))
+        snap = decider.build_snapshot(c, 1001, **paths)
+        cs = snap["candidates"]
+        check("snapshot: fresh candidates included, labels sanitized", cs and cs["best_id"] == LONG
+              and cs["gap_to_rank6_usd"] == 1.5e6 and cs["age_ticks"] == 11 and len(cs["candidates"]) == 2
+              and INJ not in json.dumps(cs) and "<" not in json.dumps(cs), cs)
+        check("long exclusive id allowed for arm", LONG in snap["allowed_playbook_ids"]
+              and decider.validate(dict(decision="arm", playbook_id=LONG, risk_pct=10, price_usd=300, samples=20,
+                                        enable_tariffs=False, budget_usd=1e5, max_launches=1, enable_playbooks=[],
+                                        risk_estimate="r", reason="x"), snap["allowed_playbook_ids"]) is not None)
+        check("prompt: candidate table + rank 6 objective", "rank 6" in decider.PROMPT.read_text()
+              and "best_id" in decider.PROMPT.read_text())
+        check("stale candidates (>= 150 ticks) dropped", decider.candidates(c, 990 + 150) is None)
         ids, opt = snap["allowed_playbook_ids"], ["opt", "optc"]
         good = {"decision": "arm", "playbook_id": "eA", "risk_pct": 40, "price_usd": 100, "samples": 3,
                 "enable_tariffs": True, "budget_usd": 2e6, "max_launches": 3, "enable_playbooks": ["opt"],
@@ -315,6 +427,61 @@ def run(tmp: Path):
               and pol["cash_at_policy"] == 4_000_000.0 and pol["budget_usd"] == 300_000)
         check("schema requires the new knobs", {"budget_usd", "max_launches", "enable_playbooks", "risk_estimate"}
               <= set(k["output_config"]["format"]["schema"]["required"]))
+        # ---- black-swan EVENT MODE
+        c.execute("""INSERT INTO meta (key, value) VALUES ('black_swan_last', %s)
+                     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value""",
+                  (Jsonb({"key": "kessler-1 " + INJ, "kind": "threat", "severity": "high", "tick": 1000,
+                          "numbers": {"risk_jump_pct": 12.5, "note": INJ, "debris": [1, 2, "x"],
+                                      "nested": {"a": 1, "b": INJ}}, "reason": INJ}),))
+        set_ep(c, reason=INJ)
+        mh = tmp / "macro_history.jsonl"
+        mh.write_text("".join(json.dumps({"tick": 990 + i, "macro_economy": {"sectors": {"beamed_energy": {
+            "clearing_price_usd": 300 + i, "label": INJ}}}}) + "\n" for i in range(12)))
+        write_hist([7.0] * 20)
+        fe = FakeLLM("end_turn", json.dumps(dict(good, decision="pause")))
+        pol_e, snap_e = decider.decide(c, 1001, client=fe, event="kessler-1", macro_history_path=mh, **paths)
+        ev = snap_e["event"]
+        user_e = fe.calls[0]["messages"][0]["content"]
+        leak = sorted(k for k, v in snap_e.items() if "IGNORE" in json.dumps(v, default=str))
+        check("event: only the 24-char-cut labels (top10 names, candidate timing) can hold rival-ish words",
+              set(leak) <= {"top10", "candidates"}, leak)
+        check("event: policy valid 30 ticks with event_key", pol_e["valid_until_tick"] == 1031
+              and pol_e["event_key"] == "kessler-1" and pol_e["decision"] == "pause", pol_e)
+        check("event: overlay accepts the 30-tick policy", autogate.validate_policy(pol_e) is not None)
+        check("event: snapshot has no free text", INJ not in user_e and "IGNORE" not in json.dumps(ev)
+              and "kessler cascade" not in user_e and "IGNORE" not in json.dumps(snap_e["playbooks"])
+              and ev["black_swan"]["numbers"] == {"risk_jump_pct": 12.5, "debris": [1, 2], "nested": {"a": 1}}
+              and ev["black_swan"]["kind"] == "threat" and ev["black_swan"]["severity"] == "high", ev)
+        check("event: last 10 risk samples per target node", len(ev["risk_last10"]["sso_polar"]) == 10
+              and len(ev["risk_last10"]["leo_freeflyer"]) == 10, ev["risk_last10"])
+        check("event: price history + rank thresholds",
+              ev["price_history"]["clearing_price_usd"]["beamed_energy"][-1] == 311.0
+              and ev["rank_thresholds"]["nev_rank1"] == 9e7 and ev["rank_thresholds"]["our_rank"] == 2
+              and ev["rank_thresholds"]["nev_gap_to_next_rank"] == 8.6e7, ev)
+        check("event: emergency pause state shown (no reason text)", ev["emergency_pause"] ==
+              {"active": True, "scope": "global", "nodes": [], "since_tick": 990, "until_tick": 1030},
+              ev["emergency_pause"])
+        check("event: opportunity_check flag passed (false when absent)",
+              ev["black_swan"]["opportunity_check"] is False)
+        set_ep(c, scope="nodes", nodes=["leo_freeflyer"])
+        fa = FakeLLM("end_turn", json.dumps(dict(good, decision="arm", playbook_id=LONG)))
+        pol_a, snap_a = decider.decide(c, 1001, client=fa, event="kessler-1", macro_history_path=mh, **paths)
+        check("event: arm into a node-scoped pause => hold", pol_a["decision"] == "hold"
+              and "emergency pause" in pol_a["reason"], pol_a["reason"])
+        pol_b, _ = decider.decide(c, 1001, client=FakeLLM("end_turn", json.dumps(dict(good, decision="arm",
+                                  playbook_id="eA"))), event="kessler-1", macro_history_path=mh, **paths)
+        check("event: arm of an unaffected playbook under node pause passes", pol_b["decision"] == "arm", pol_b)
+        check("snapshot: node scope + playbook target_nodes shown", snap_a["emergency_pause"]["nodes"] ==
+              ["leo_freeflyer"] and [p["target_nodes"] for p in snap_a["playbooks"] if p["id"] == LONG] ==
+              [["leo_freeflyer"]])
+        c.execute("""UPDATE meta SET value = jsonb_set(value, '{opportunity_check}', 'true') WHERE key =
+                     'black_swan_last'""")
+        check("event: opportunity_check true passed + prompt asks the three questions",
+              decider.black_swan(c)["opportunity_check"] is True and
+              "unaffected" in decider.PROMPT.read_text() and "reversible probe" in decider.PROMPT.read_text())
+        check("event: prompt has black-swan section", "Black swans" in fe.calls[0]["system"])
+        check("no event: 60-tick policy, no event_key", "event_key" not in pol and "event" not in snap)
+        clear_ep(c)
         pol_r, _ = decider.decide(c, 1001, client=FakeLLM("refusal", ""), **paths)
         check("refusal -> hold fallback", pol_r["decision"] == "hold" and pol_r["fallback"] and "refusal" in pol_r["reason"])
         pol_i, _ = decider.decide(c, 1001, client=FakeLLM("end_turn", "not json"), **paths)

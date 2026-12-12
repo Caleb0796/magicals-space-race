@@ -109,7 +109,7 @@ ROUTE = {
     # surface launches to these destinations only from the pinned spaceport, and only when the newest pulse
     # shows the rocket there (unknown origin => refused): a lagging pulse can never fly the Tenerife plan
     # from the Esrange pad (az 86.5 is also inside the Esrange corridor).
-    "launch_origin_for_destination": {"leo_freeflyer": "earth_tenerife"},
+    "launch_origin_for_destination": {"leo_freeflyer": "earth_tenerife", "leo_return": "earth_tenerife"},
     # earth_surface_transfer quote: billed mass x great-circle km x usd_per_t_km. Conservative: the full fueled
     # Starter (43.6 t dry + 520 t propellant) is billed; unknown assembly => no quote (never 0).
     "surface_transfer": {"usd_per_t_km": 0.08, "earth_radius_km": 6371.0,

@@ -513,3 +513,88 @@ def fable_gates(pol: dict | None, ms: dict | None, mp: dict | None) -> tuple[dic
     if isinstance(mp, dict):
         mp = dict(mp, usd=pol["price_usd"])
     return ms, mp
+
+
+# ---------------------------------------------------------------- emergency pause (HARD rail, owner 2026-12-12 14:40)
+# swarm/sentinel.py writes meta 'emergency_pause' = {"active", "reason", "key", "since_tick", "until_tick", "by"}.
+# While active and tick <= until_tick, every costed step and every Earth launch of every playbook waits. Read in
+# playbook.gate_block BEFORE any Fable knob: no fable_policy (arm/set_gates/budget/launches) can lift it. Free steps
+# (quote 0, not an Earth launch) still run. Parsing: only a literal true 'active' pauses; anything unreadable about
+# the window (until_tick missing/bad, tick unknown) keeps the pause on (fail closed); an unparseable value pauses only
+# if its 'active' key is literally true, otherwise it is ignored.
+_ACTIVE_TRUE_RE = re.compile(r'"active"\s*:\s*true\b')
+_PAUSE_TXT_RE = re.compile(r"[^A-Za-z0-9 ._:\-]")
+
+
+def emergency_state(conn, tick: int | None) -> dict | None:
+    """{"why", "scope": "global"|"nodes", "nodes": set} while the sentinel's pause holds at `tick`, else None.
+    Scope (owner 14:44): "nodes" with a non-empty list of node ids pauses only playbooks targeting them; a missing,
+    unknown or malformed scope/nodes means "global" (fail closed). Never raises."""
+    try:
+        row = conn.execute("SELECT value FROM meta WHERE key = 'emergency_pause'").fetchone()
+    except Exception:  # noqa: BLE001  meta unreadable: nothing to read 'active' from => no pause
+        return None
+    raw = row[0] if row else None
+    if raw is None:
+        return None
+    if isinstance(raw, (str, bytes)):
+        s = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw
+        try:
+            raw = json.loads(s)
+        except ValueError:
+            return ({"why": "EMERGENCY PAUSE (unparseable value, active true)", "scope": "global", "nodes": set()}
+                    if _ACTIVE_TRUE_RE.search(s) else None)
+    if not isinstance(raw, dict) or raw.get("active") is not True:
+        return None
+    ut = raw.get("until_tick")
+    if tick is not None and ut is not None and not isinstance(ut, bool):
+        try:
+            if int(tick) > int(ut):
+                return None                      # expired
+        except (TypeError, ValueError):
+            pass                                 # unreadable window => still paused (fail closed)
+    nodes = raw.get("nodes")
+    scoped = (raw.get("scope") == "nodes" and isinstance(nodes, list) and nodes
+              and all(isinstance(n, str) and n for n in nodes))
+    why = _PAUSE_TXT_RE.sub("", str(raw.get("reason") or raw.get("key") or "black swan"))[:120]
+    by = _PAUSE_TXT_RE.sub("", str(raw.get("by")))[:24]
+    sc = f"nodes {','.join(_PAUSE_TXT_RE.sub('', n)[:32] for n in nodes[:8])}" if scoped else "global"
+    return {"why": f"EMERGENCY PAUSE ({why}; {sc}; since {raw.get('since_tick')}, until {ut}, by {by})",
+            "scope": "nodes" if scoped else "global", "nodes": set(nodes) if scoped else set()}
+
+
+def pause_targets(pb: dict | None, action: dict | None = None) -> tuple[set, bool]:
+    """(target nodes, known). Spec "target_node" (str or list of str) overrides; else every launch_transit
+    destination_node in the playbook, plus the filled action's. A missing/placeholder destination => known False."""
+    pb, known, out = pb or {}, True, set()
+    tn = pb.get("target_node")
+    if isinstance(tn, str) and tn:
+        return {tn}, True
+    if isinstance(tn, list) and tn and all(isinstance(x, str) and x for x in tn):
+        return set(tn), True
+    acts = [a for s in pb.get("steps") or [] for a in (s.get("actions") or [])] + ([action] if action else [])
+    for a in acts:
+        if isinstance(a, dict) and a.get("kind") == "launch_transit":
+            d = a.get("destination_node")
+            if isinstance(d, str) and d and "{{" not in d:
+                out.add(d)
+            else:
+                known = False
+    return out, known
+
+
+def emergency_pause(conn, tick: int | None, pb: dict | None = None, action: dict | None = None) -> str | None:
+    """Reason while the sentinel's pause holds for this playbook at `tick`, else None (never raises).
+    Global scope: every playbook. Nodes scope: playbooks whose target node is paused, or whose target is unknown."""
+    st = emergency_state(conn, tick)
+    if st is None:
+        return None
+    if st["scope"] == "global":
+        return st["why"]
+    tg, known = pause_targets(pb, action)
+    hit = sorted(tg & st["nodes"])
+    if hit:
+        return f"{st['why']}: target {_PAUSE_TXT_RE.sub('', hit[0])[:32]} paused"
+    if not known:
+        return f"{st['why']}: target node unknown (fail closed)"
+    return None

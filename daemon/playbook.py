@@ -38,6 +38,11 @@ Hands-off fields (owner 2026-12-12 13:48; checks live in daemon/autogate.py, all
     "pause" holds every costed step and Earth launch (wait), "arm" lets only its exclusive playbook pass them,
     "arm"/"set_gates" replace the pct/samples/usd of the two soft gates above (clamped 5..25 %, 10..30, $200..450).
     Stale/invalid/missing => the playbook's own gates. Hard rails never read the policy.
+  emergency pause (HARD, meta 'emergency_pause', swarm/sentinel.py; autogate.emergency_pause): while active is
+    literally true and tick <= until_tick, every costed step and Earth launch waits with the pause reason; scope
+    "global" (or missing/malformed) = every playbook, scope "nodes" = playbooks whose target node (spec
+    "target_node", else launch_transit destination_node; unknown => paused) is listed. Checked before the Fable
+    overlay, so no fable_policy lifts it. Free steps still run.
   always: launch_transit refused from budget endgame_start_tick; a costed action/stand refused when newest
     telemetry_pulse cash - quote < meta budget floor_usd. Spend (non-released reservations m2:<pb>:* and
     stand:pb:<pb>:*) is stamped as spend_usd into fsm payloads (LEDGER row after each costed send).
@@ -227,6 +232,12 @@ def normalize(pb: dict, pb_id: str | None = None, skip: set | None = None) -> di
         if not isinstance(pb["optional"], bool):
             raise ValueError("optional must be a bool")
         out["optional"] = pb["optional"]
+    if pb.get("target_node") is not None:         # owner 14:44: node-scoped emergency pause target (overrides launches)
+        tn = pb["target_node"]
+        if not (isinstance(tn, str) and ID_RE.match(tn)) and not (
+                isinstance(tn, list) and tn and all(isinstance(x, str) and ID_RE.match(x) for x in tn)):
+            raise ValueError("target_node must be a node id or a list of node ids")
+        out["target_node"] = tn
     if pb.get("fable_summary") is not None:       # written by us; shown to Fable (sanitized in swarm/decider.py)
         out["fable_summary"] = str(pb["fable_summary"])[:200]
     return out
@@ -470,6 +481,10 @@ def gate_block(conn, pb_id: str, step: dict, tick: int | None, quote: float | No
         if tick > int(na):
             return Proposal("transition", f"gate not_after_tick {na} passed (now {tick}): step can never run",
                             sid, "FAILED", evidence={"step_id": sid, "why": f"not_after_tick {na} passed"})
+    if quote is None or quote > 0 or autogate.is_earth_launch(action):
+        why = autogate.emergency_pause(conn, tick, pb, action)  # HARD rail (sentinel); no Fable policy lifts it
+        if why:
+            return Proposal("wait", why, sid)
     if action and action.get("kind") == "launch_transit":
         es = autogate.endgame_start(conn, tick)
         if es is None or tick is None:
@@ -795,7 +810,8 @@ def status(conn, tick: int | None = None) -> list[dict]:
         done = list(variables(conn, pid))
         out.append({"id": pid, "fsm": cur["step"], "steps_done": f"{len(done)}/{len(pb['steps'])}",
                     "done": done, "auto": autogate.settings(pb), "spend_usd": autogate.spend_usd(conn, pid),
-                    "next": plan_next(conn, pid, tick).brief()})
+                    "next": plan_next(conn, pid, tick).brief(),
+                    "emergency_pause": autogate.emergency_pause(conn, tick, pb)})
     return out
 
 

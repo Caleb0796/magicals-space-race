@@ -20,6 +20,7 @@ from daemon import budget, env, guard, m1, m2, stand, testkit  # noqa: E402
 from daemon import config  # noqa: E402
 # Fixtures are SZX live receipts at Hanle; pin config to them so the team config (Esrange) does not matter.
 config.HOME, config.DESTINATION, config.AZIMUTH_DEG = "earth_ladakh", "leo_return", 132.5
+config.ROUTE["launch_origin_for_destination"] = {k: v for k, v in config.ROUTE.get("launch_origin_for_destination", {}).items() if k != "leo_return"}  # fixture launches leo_return from Hanle
 
 SCHEMA = f"daemon_m_{os.getpid()}"
 LOCK = random.randint(10**9, 2 * 10**9)
