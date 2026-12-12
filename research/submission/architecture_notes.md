@@ -4,4 +4,4 @@ SWARM. Two speeds, one writer. Code acts every tick; Claude decides on a cadence
 
 ORBITS. Lab-validated ascents: Esrange->sso_polar 1,300/1,300; Tenerife->leo_freeflyer 2,200/2,200; Tenerife->leo_return 2,000/2,000. Every asset carries onboard FDIR; stands come before money.
 
-RESULT. Three Kessler cascades (leo_return twice, then sso_polar) cut the leading fleets' orbital assets by 60-98%. MagicalS lost nothing in them: NEV $4.07M, -2.2% from start and flat since t2696, now $116k under the rank-6 bar. Hands-off since 14:09 it rented its pad, ran a $924 probe the server refused at $0, and held 70+ times with logged reasons. 586 daemon checks pass.
+RESULT. Three Kessler cascades (leo_return twice, then sso_polar) cut the leading fleets' orbital assets by 60-98%. MagicalS lost nothing in them: NEV $4.07M, -2.2% from start and flat since t2696. Hands-off since 14:09 it rented its pad, ran a $924 probe the server refused at $0, and held 70+ times with logged reasons. 586 daemon checks pass.
